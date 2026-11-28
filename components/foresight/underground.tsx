@@ -4,7 +4,7 @@
 // Wording rule: "declared underground", never "is underground".
 import { useEffect, useState } from "react";
 import { PersonnelMonitor } from "./personnel-monitor";
-import { AlertTriangle, MessageSquare, Radio, Siren, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Siren, UserPlus, Users } from "lucide-react";
 import { queue, queued, sync, type Queued } from "@/lib/client/queue";
 import {
   date,
@@ -124,16 +124,6 @@ export function UndergroundNow({ data, post, refresh, notify }: ViewProps) {
         )}
       </div>
       <div className="fs-service-row" aria-label="Messaging services">
-        <Tag tone={m?.mode === "live" ? "teal" : "amber"}>
-          <MessageSquare size={13} />{" "}
-          {m?.mode === "dry-run"
-            ? "Messaging: dry run, nothing is sent"
-            : m?.mode === "allow-list"
-              ? `Messaging: test numbers only (${m.testNumberCount})`
-              : m?.liveEnabled
-                ? "Messaging: live"
-                : "Messaging: live mode set but not enabled by an administrator"}
-        </Tag>
         <Tag tone={m?.scheduler.running ? "teal" : "red"}>{m?.scheduler.message || "Scheduler status unknown"}</Tag>
       </div>
       {emergencies.map((e) => (

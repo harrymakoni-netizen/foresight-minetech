@@ -280,11 +280,6 @@ export default function Workspace() {
   const m = data?.messaging;
   const systemStatus = [
     {
-      label: "Messaging",
-      value: !m ? "—" : m.mode === "dry-run" ? "Dry run" : m.mode === "allow-list" ? "Test numbers" : m.liveEnabled ? "Live" : "Live (not enabled)",
-      tone: m?.mode === "live" && m.liveEnabled ? "ok" : "warn",
-    },
-    {
       label: "Alert scheduler",
       value: m?.scheduler.running ? "Running" : "Stopped",
       tone: m?.scheduler.running ? "ok" : "bad",

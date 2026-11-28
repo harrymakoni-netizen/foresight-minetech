@@ -4,7 +4,6 @@ import { expect, test } from "@playwright/test";
 test("manual check-in needs consent, offline saves are 'not yet registered', accounted for stops the ladder", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Underground now", exact: true })).toBeVisible();
-  await expect(page.getByText("Messaging: dry run, nothing is sent")).toBeVisible();
   await expect(page.getByText(/Escalation scheduler (stopped|has never reported)/)).toBeVisible();
   await page.getByRole("button", { name: "Manual check-in" }).click();
   const dialog = page.getByRole("dialog");
