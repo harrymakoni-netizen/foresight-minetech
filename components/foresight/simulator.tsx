@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   Play,
   Square,
-  GitCompareArrows,
   Save,
   Download,
   ArrowRight,
@@ -17,7 +16,6 @@ import {
 } from "@/lib/domain/scenario";
 import {
   date,
-  Empty,
   ErrorText,
   Field,
   Tag,
@@ -214,316 +212,299 @@ export function Simulator({ data, post, refresh, notify }: ViewProps) {
     nodeId =
       active?.data.scenario?.nodes[0]?.id || scenario?.nodes[0].id || "S1";
   return (
-    <>
+    <section className="fs-scenarios" aria-label="Water laboratory scenarios">
       <div className="fs-page-heading">
         <div>
-          <div className="fs-eyebrow">SCENARIOS / WATER, ROUTES AND ESCAPE</div>
           <h2 className="fs-embedded-title">Water laboratory</h2>
-          <p>
-            Change assumptions. Calculate outcomes. Compare the consequences
-            over time.
-          </p>
+          <p>Compare how inflow and backup pumping affect water levels and routes. Planning calculations under assumed conditions.</p>
         </div>
-        <button
-          className="fs-button secondary"
-          disabled={busy}
-          onClick={() => void task(clone)}
-        >
-          Clone current workspace <ArrowRight size={16} />
-        </button>
-      </div>
-      <div className="fs-lab-notice">
-        <FlaskIcon />
-        <div>
-          <strong>Fictional laboratory · results require human review</strong>
-          <p>
-            Water accumulation, effective pumping and assumed movement only. No
-            field calibration or automatic control.
-          </p>
-        </div>
-        <Tag>lumped-water-v1</Tag>
       </div>
       <ErrorText message={error} />
-      {result?.status === "completed" && (
-        <section className="fs-panel" aria-label="Main calculated outcome">
-          <h2>{String(active?.data.name || "Calculated water outcome")}</h2>
-          <p>
-            Final storage{" "}
-            <strong>{result.summary.finalStorageM3.toFixed(2)} m³</strong> ·
-            peak level{" "}
-            <strong>
-              {peakLevel(
-                active?.data.scenario,
-                nodeId,
-                result.summary.peakVolumeM3[nodeId],
-              ).toFixed(2)}{" "}
-              m
-            </strong>
-            .
-          </p>
-          <p>
-            {result.thresholds
-              .map(
-                (t) =>
-                  `${t.label}: ${t.firstCrossingSeconds === null ? "not crossed in this run" : `crossed at ${formatElapsed(t.firstCrossingSeconds)}`}`,
-              )
-              .join(". ")}
-            .
-          </p>
-          {baseline && (
-            <p role="status">
-              Under these fictional assumptions, the selected run ends with{" "}
-              {result.summary.finalStorageM3.toFixed(2)} m³ of water, compared
-              with {baseline.summary.finalStorageM3.toFixed(2)} m³ in the
-              comparison run (
-              {Math.abs(
-                baseline.summary.finalStorageM3 - result.summary.finalStorageM3,
-              ).toFixed(2)}{" "}
-              m³{" "}
-              {baseline.summary.finalStorageM3 >= result.summary.finalStorageM3
-                ? "less"
-                : "more"}
-              ). Compare the saved assumptions as well as the outcome.
-            </p>
-          )}
-        </section>
-      )}
-      <details className="fs-panel">
-        <summary>Verification and independent evaluation status</summary>
-        <button
-          className="fs-button secondary"
-          onClick={() =>
-            void task(async () => {
-              const response = await fetch("/api/workspace/evaluation");
-              if (!response.ok)
-                throw new Error("Evaluation evidence unavailable.");
-              setEvaluation(await response.json());
-            })
-          }
-        >
-          Load recorded evaluation evidence
-        </button>
-        {evaluation && (
-          <>
-            <p>
-              Constructed numerical cases: {evaluation.numerical.passed} passed,{" "}
-              {evaluation.numerical.failed} failed. Independent review: pending.
-            </p>
-            <p>
-              Text: {evaluation.text.candidates} provisional candidates,{" "}
-              {evaluation.text.independentlyReviewed} independently reviewed.
-              Provider quality evaluation has not run.
-            </p>
-            <p>
-              Vision: {evaluation.vision.sourceClips} licensed/consented clips
-              supplied. PPE accuracy and live alert latency are unverified.
-            </p>
-            <ul>
-              {evaluation.numerical.limitations.map((x: string) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
-            <pre>
-              {JSON.stringify(
-                evaluation.numerical.performance24h3nodes6pumps,
-                null,
-                2,
-              )}
-            </pre>
-          </>
-        )}
-      </details>
-      {!scenario ? (
-        <section className="fs-panel">
-          <Empty title="Start with a frozen snapshot">
-            Clone current workspace conditions. The builder identifies
-            unavailable physical measurements and offers clearly labelled
-            fictional assumptions.
-          </Empty>
-          {completed.length > 0 && (
-            <SavedRuns runs={completed} onSelect={setRun} />
-          )}
-        </section>
-      ) : (
-        <div className="fs-simulator-grid">
-          <aside className="fs-panel fs-scenario-builder">
+      <div className="fs-scenario-grid">
+          <aside className="fs-panel fs-builder" aria-label="Water scenario builder">
             <div className="fs-section-heading">
-              <h2>Scenario builder</h2>
-              <Tag tone="teal">SI engine</Tag>
+              <h3>Scenario builder</h3>
+              <Tag tone="amber">Fictional inputs</Tag>
             </div>
-            <small className="fs-break">
-              Baseline {scenario.baselineSnapshotId}
-              <br />
-              {date(scenario.timeOrigin)}
-            </small>
-            <div className="fs-note">
-              <strong>Input quality: assumed</strong>
-              <p>
-                Storage geometry, inflow, pump capacity and starting positions
-                are fictional. No measured physical baseline is configured.
-              </p>
-            </div>
-            <details>
-              <summary>Fictional pump-failure exercise</summary>
-              <p>
-                Assume 30 m³ initially, 18 m³/h inflow, 30 m² storage area, 150
-                m³ capacity, primary pumping 12 m³/h failing at 1 h, and backup
-                pumping 24 m³/h. Compare activation at 4 h and 1 h over 6 h. The
-                reviewed fictional 2 m limit restricts the direct route at 2 h
-                20 min in the delayed run. Assumed movement departs at 2 h 18
-                min, so the direct traversal overlaps that restriction. All
-                values and the crew location are assumptions.
-              </p>
-              <button
-                type="button"
-                className="fs-button secondary"
-                onClick={() => {
-                  const demo = pumpFailureDemonstration(scenario, 4);
-                  setScenario(demo);
-                  setAdvanced(JSON.stringify(demo, null, 2));
-                  setName("Primary failure exercise");
-                  setBackupDelay(4);
-                  setDemonstration(true);
-                  setAccepted(false);
-                  setDirty(true);
-                }}
-              >
-                Load fictional pump-failure exercise
-              </button>
-            </details>
-            {demonstration && (
-              <p role="status">
-                Exercise loaded. Review the assumptions, run delayed backup
-                first, then earlier backup. Editing an input leaves exercise
-                mode so your changes are preserved.
-              </p>
-            )}
-            <form
-              className="fs-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void task(() => execute(true));
-              }}
+            <button
+              type="button"
+              className={`fs-button${scenario ? " secondary" : ""}`}
+              disabled={busy}
+              onClick={() => void task(clone)}
             >
-              <Field label="Scenario name">
-                <input
-                  required
-                  minLength={3}
-                  maxLength={100}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setDemonstration(false);
-                    setDirty(true);
+              Clone current workspace <ArrowRight size={16} />
+            </button>
+            {scenario ? (
+              <>
+                <small className="fs-break">
+                  Baseline {scenario.baselineSnapshotId}
+                  <br />
+                  {date(scenario.timeOrigin)}
+                </small>
+                <div className="fs-note">
+                  <strong>Input quality: assumed</strong>
+                  <p>
+                    Storage geometry, inflow, pump capacity and starting positions
+                    are fictional. No measured physical baseline is configured.
+                  </p>
+                </div>
+                <details>
+                  <summary>Fictional pump-failure exercise</summary>
+                  <p>
+                    Assume 30 m³ initially, 18 m³/h inflow, 30 m² storage area, 150
+                    m³ capacity, primary pumping 12 m³/h failing at 1 h, and backup
+                    pumping 24 m³/h. Compare activation at 4 h and 1 h over 6 h. The
+                    reviewed fictional 2 m limit restricts the direct route at 2 h
+                    20 min in the delayed run. Assumed movement departs at 2 h 18
+                    min, so the direct traversal overlaps that restriction. All
+                    values and the crew location are assumptions.
+                  </p>
+                  <button
+                    type="button"
+                    className="fs-button secondary"
+                    onClick={() => {
+                      const demo = pumpFailureDemonstration(scenario, 4);
+                      setScenario(demo);
+                      setAdvanced(JSON.stringify(demo, null, 2));
+                      setName("Primary failure exercise");
+                      setBackupDelay(4);
+                      setDemonstration(true);
+                      setAccepted(false);
+                      setDirty(true);
+                    }}
+                  >
+                    Load fictional pump-failure exercise
+                  </button>
+                </details>
+                {demonstration && (
+                  <p role="status">
+                    Exercise loaded. Review the assumptions, run delayed backup
+                    first, then earlier backup. Editing an input leaves exercise
+                    mode so your changes are preserved.
+                  </p>
+                )}
+                <form
+                  className="fs-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void task(() => execute(true));
                   }}
-                />
-              </Field>
-              <div className="fs-form-columns">
-                <Field label="Horizon (hours)">
-                  <input
-                    type="number"
-                    min={1}
-                    max={24}
-                    step={1}
-                    value={scenario.horizonSeconds / 3600}
-                    onChange={(e) =>
-                      edit((s) => {
-                        s.horizonSeconds = Number(e.target.value) * 3600;
-                        s.events = s.events.filter(
-                          (e) => e.atSeconds <= s.horizonSeconds,
-                        );
-                      })
-                    }
-                  />
-                </Field>
-                <Field label="Output interval (seconds)">
-                  <input
-                    type="number"
-                    min={10}
-                    max={3600}
-                    step={10}
-                    value={scenario.outputIntervalSeconds}
-                    onChange={(e) =>
-                      edit((s) => {
-                        s.outputIntervalSeconds = Number(e.target.value);
-                      })
-                    }
-                  />
-                </Field>
-              </div>
-              <h3>Water storage · {scenario.nodes[0].zoneId}</h3>
-              <Field
-                label="External inflow (m³/hour)"
-                help="Explicit assumption, not inferred from qualitative reports."
-              >
-                <input
-                  type="number"
-                  min={0}
-                  max={360000}
-                  step="any"
-                  value={round(scenario.nodes[0].inflowM3s * 3600)}
-                  onChange={(e) =>
-                    edit((s) => {
-                      s.nodes[0].inflowM3s = Number(e.target.value) / 3600;
-                    })
-                  }
-                />
-              </Field>
-              <Field label="Initial stored volume (m³)">
-                <input
-                  type="number"
-                  min={0}
-                  max={scenario.nodes[0].geometry.at(-1)?.volumeM3}
-                  step="any"
-                  value={scenario.nodes[0].initialVolumeM3}
-                  onChange={(e) =>
-                    edit((s) => {
-                      s.nodes[0].initialVolumeM3 = Number(e.target.value);
-                    })
-                  }
-                />
-              </Field>
-              <Field label="Constant storage area (m²)">
-                <input
-                  type="number"
-                  min={1}
-                  max={100000}
-                  step="any"
-                  value={round(
-                    scenario.nodes[0].geometry.at(-1)!.volumeM3 /
-                      (scenario.nodes[0].geometry.at(-1)!.levelM -
-                        scenario.nodes[0].geometry[0].levelM),
-                  )}
-                  onChange={(e) =>
-                    edit((s) => {
-                      const last = s.nodes[0].geometry.at(-1)!;
-                      s.nodes[0].geometry = [
-                        s.nodes[0].geometry[0],
-                        {
-                          ...last,
-                          volumeM3:
-                            Number(e.target.value) *
-                            (last.levelM - s.nodes[0].geometry[0].levelM),
-                        },
-                      ];
-                    })
-                  }
-                />
-              </Field>
-              <h3>Effective pumps</h3>
-              {scenario.pumps.map((p, i) => (
-                <div className="fs-pump-input" key={p.id}>
-                  <Field label={`${p.id} capacity (m³/hour)`}>
+                >
+                  <Field label="Scenario name">
+                    <input
+                      required
+                      minLength={3}
+                      maxLength={100}
+                      value={name}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        setDemonstration(false);
+                        setDirty(true);
+                      }}
+                    />
+                  </Field>
+                  <div className="fs-form-columns">
+                    <Field label="Horizon (hours)">
+                      <input
+                        type="number"
+                        min={1}
+                        max={24}
+                        step={1}
+                        value={scenario.horizonSeconds / 3600}
+                        onChange={(e) =>
+                          edit((s) => {
+                            s.horizonSeconds = Number(e.target.value) * 3600;
+                            s.events = s.events.filter(
+                              (e) => e.atSeconds <= s.horizonSeconds,
+                            );
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field label="Output interval (seconds)">
+                      <input
+                        type="number"
+                        min={10}
+                        max={3600}
+                        step={10}
+                        value={scenario.outputIntervalSeconds}
+                        onChange={(e) =>
+                          edit((s) => {
+                            s.outputIntervalSeconds = Number(e.target.value);
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <h3>Water storage · {scenario.nodes[0].zoneId}</h3>
+                  <Field
+                    label="External inflow (m³/hour)"
+                    help="Explicit assumption, not inferred from qualitative reports."
+                  >
                     <input
                       type="number"
                       min={0}
                       max={360000}
                       step="any"
-                      value={round(p.capacityM3s * 3600)}
+                      value={round(scenario.nodes[0].inflowM3s * 3600)}
                       onChange={(e) =>
                         edit((s) => {
-                          s.pumps[i].capacityM3s =
-                            Number(e.target.value) / 3600;
+                          s.nodes[0].inflowM3s = Number(e.target.value) / 3600;
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Initial stored volume (m³)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={scenario.nodes[0].geometry.at(-1)?.volumeM3}
+                      step="any"
+                      value={scenario.nodes[0].initialVolumeM3}
+                      onChange={(e) =>
+                        edit((s) => {
+                          s.nodes[0].initialVolumeM3 = Number(e.target.value);
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Constant storage area (m²)">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step="any"
+                      value={round(
+                        scenario.nodes[0].geometry.at(-1)!.volumeM3 /
+                          (scenario.nodes[0].geometry.at(-1)!.levelM -
+                            scenario.nodes[0].geometry[0].levelM),
+                      )}
+                      onChange={(e) =>
+                        edit((s) => {
+                          const last = s.nodes[0].geometry.at(-1)!;
+                          s.nodes[0].geometry = [
+                            s.nodes[0].geometry[0],
+                            {
+                              ...last,
+                              volumeM3:
+                                Number(e.target.value) *
+                                (last.levelM - s.nodes[0].geometry[0].levelM),
+                            },
+                          ];
+                        })
+                      }
+                    />
+                  </Field>
+                  <h3>Effective pumps</h3>
+                  {scenario.pumps.map((p, i) => (
+                    <div className="fs-pump-input" key={p.id}>
+                      <Field label={`${p.id} capacity (m³/hour)`}>
+                        <input
+                          type="number"
+                          min={0}
+                          max={360000}
+                          step="any"
+                          value={round(p.capacityM3s * 3600)}
+                          onChange={(e) =>
+                            edit((s) => {
+                              s.pumps[i].capacityM3s =
+                                Number(e.target.value) / 3600;
+                            })
+                          }
+                        />
+                      </Field>
+                      <label className="fs-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={p.available}
+                          onChange={(e) =>
+                            edit((s) => {
+                              s.pumps[i].available = e.target.checked;
+                            })
+                          }
+                        />
+                        Available at start
+                      </label>
+                    </div>
+                  ))}
+                  <Field label="Primary P1 failure time (hours; blank means no scheduled failure)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={scenario.horizonSeconds / 3600}
+                      step="any"
+                      value={
+                        scenario.events.find(
+                          (e) =>
+                            e.type === "pump_availability" &&
+                            e.pumpId === "P1" &&
+                            !e.available,
+                        )?.atSeconds === undefined
+                          ? ""
+                          : scenario.events.find(
+                              (e) =>
+                                e.type === "pump_availability" &&
+                                e.pumpId === "P1" &&
+                                !e.available,
+                            )!.atSeconds / 3600
+                      }
+                      onChange={(e) =>
+                        edit((s) => {
+                          s.events = s.events.filter(
+                            (x) =>
+                              !(
+                                x.type === "pump_availability" &&
+                                x.pumpId === "P1" &&
+                                !x.available
+                              ),
+                          );
+                          if (e.target.value !== "")
+                            s.events.push({
+                              type: "pump_availability",
+                              atSeconds: Number(e.target.value) * 3600,
+                              pumpId: "P1",
+                              available: false,
+                            });
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Backup P2 start delay (hours)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={scenario.horizonSeconds / 3600}
+                      step={0.25}
+                      value={backupDelay}
+                      onChange={(e) => {
+                        setBackupDelay(Number(e.target.value));
+                        edit((s) => {
+                          s.events = s.events.filter(
+                            (e) =>
+                              !(
+                                e.type === "pump_availability" && e.pumpId === "P2"
+                              ),
+                          );
+                          s.events.push({
+                            type: "pump_availability",
+                            atSeconds: Number(e.target.value) * 3600,
+                            pumpId: "P2",
+                            available: true,
+                          });
+                        });
+                      }}
+                    />
+                  </Field>
+                  <Field label="Response delay (minutes)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      value={scenario.movements[0].responseDelaySeconds / 60}
+                      onChange={(e) =>
+                        edit((s) => {
+                          s.movements[0].responseDelaySeconds =
+                            Number(e.target.value) * 60;
                         })
                       }
                     />
@@ -531,211 +512,162 @@ export function Simulator({ data, post, refresh, notify }: ViewProps) {
                   <label className="fs-checkbox">
                     <input
                       type="checkbox"
-                      checked={p.available}
+                      checked={
+                        scenario.routeGraph.edges[0].availability === "blocked"
+                      }
                       onChange={(e) =>
                         edit((s) => {
-                          s.pumps[i].available = e.target.checked;
+                          s.routeGraph.edges[0].availability = e.target.checked
+                            ? "blocked"
+                            : "available";
                         })
                       }
                     />
-                    Available at start
+                    Manually restrict direct east route
                   </label>
-                </div>
-              ))}
-              <Field label="Primary P1 failure time (hours; blank means no scheduled failure)">
-                <input
-                  type="number"
-                  min={0}
-                  max={scenario.horizonSeconds / 3600}
-                  step="any"
-                  value={
-                    scenario.events.find(
-                      (e) =>
-                        e.type === "pump_availability" &&
-                        e.pumpId === "P1" &&
-                        !e.available,
-                    )?.atSeconds === undefined
-                      ? ""
-                      : scenario.events.find(
-                          (e) =>
-                            e.type === "pump_availability" &&
-                            e.pumpId === "P1" &&
-                            !e.available,
-                        )!.atSeconds / 3600
-                  }
-                  onChange={(e) =>
-                    edit((s) => {
-                      s.events = s.events.filter(
-                        (x) =>
-                          !(
-                            x.type === "pump_availability" &&
-                            x.pumpId === "P1" &&
-                            !x.available
-                          ),
-                      );
-                      if (e.target.value !== "")
-                        s.events.push({
-                          type: "pump_availability",
-                          atSeconds: Number(e.target.value) * 3600,
-                          pumpId: "P1",
-                          available: false,
-                        });
-                    })
-                  }
-                />
-              </Field>
-              <Field label="Backup P2 start delay (hours)">
-                <input
-                  type="number"
-                  min={0}
-                  max={scenario.horizonSeconds / 3600}
-                  step={0.25}
-                  value={backupDelay}
-                  onChange={(e) => {
-                    setBackupDelay(Number(e.target.value));
-                    edit((s) => {
-                      s.events = s.events.filter(
-                        (e) =>
-                          !(
-                            e.type === "pump_availability" && e.pumpId === "P2"
-                          ),
-                      );
-                      s.events.push({
-                        type: "pump_availability",
-                        atSeconds: Number(e.target.value) * 3600,
-                        pumpId: "P2",
-                        available: true,
-                      });
-                    });
-                  }}
-                />
-              </Field>
-              <Field label="Response delay (minutes)">
-                <input
-                  type="number"
-                  min={0}
-                  max={120}
-                  value={scenario.movements[0].responseDelaySeconds / 60}
-                  onChange={(e) =>
-                    edit((s) => {
-                      s.movements[0].responseDelaySeconds =
-                        Number(e.target.value) * 60;
-                    })
-                  }
-                />
-              </Field>
-              <label className="fs-checkbox">
-                <input
-                  type="checkbox"
-                  checked={
-                    scenario.routeGraph.edges[0].availability === "blocked"
-                  }
-                  onChange={(e) =>
-                    edit((s) => {
-                      s.routeGraph.edges[0].availability = e.target.checked
-                        ? "blocked"
-                        : "available";
-                    })
-                  }
-                />
-                Manually restrict direct east route
-              </label>
-              <label className="fs-checkbox">
-                <input
-                  type="checkbox"
-                  checked={accepted}
-                  onChange={(e) => setAccepted(e.target.checked)}
-                />
-                I reviewed these fictional assumptions and the planning
-                limitations.
-              </label>
-              <div className="fs-button-row">
-                <button className="fs-button" disabled={busy || !accepted}>
-                  <Play size={15} />
-                  {busy
-                    ? "Submitting…"
-                    : demonstration
-                      ? "Run earlier backup (1 h)"
-                      : "Run with backup"}
-                </button>
-                <button
-                  type="button"
-                  className="fs-button secondary"
-                  disabled={busy || !accepted}
-                  onClick={() => void task(() => execute(false))}
-                >
-                  {demonstration ? "Run delayed backup (4 h)" : "Run baseline"}
-                </button>
-              </div>
-            </form>
-            <details>
-              <summary>Advanced scenario and scheduled events</summary>
-              <p>
-                Versioned SI contract supports three nodes, six pumps, directed
-                transfers, outages, piecewise geometry and route changes.
-              </p>
-              <Field label="Scenario JSON">
-                <textarea
-                  rows={14}
-                  value={advanced}
-                  onChange={(e) => setAdvanced(e.target.value)}
-                />
-              </Field>
-              <button
-                className="fs-button secondary"
-                onClick={() =>
-                  void task(async () => {
-                    const parsed = scenarioSchema.parse(JSON.parse(advanced));
-                    setScenario(parsed);
-                    setDemonstration(false);
-                    setDirty(true);
-                  })
-                }
-              >
-                Apply edited contract
-              </button>
-            </details>
-            <details>
-              <summary>Bounded sensitivity run</summary>
-              <p>
-                Seeded uniform samples of stated ranges. This produces an
-                assumption envelope, not calibrated probabilities.
-              </p>
-              <div className="fs-form-columns">
-                {[
-                  ["inflowLow", "Inflow minimum (m³/h)"],
-                  ["inflowHigh", "Inflow maximum (m³/h)"],
-                  ["pumpLow", "P1 minimum (m³/h)"],
-                  ["pumpHigh", "P1 maximum (m³/h)"],
-                  ["delayLow", "Backup earliest (h)"],
-                  ["delayHigh", "Backup latest (h)"],
-                  ["samples", "Samples (1–100)"],
-                ].map(([key, label]) => (
-                  <Field key={key} label={label}>
+                  <label className="fs-checkbox">
                     <input
-                      type="number"
-                      min={0}
-                      max={key === "samples" ? 100 : 360000}
-                      step="any"
-                      value={ranges[key as keyof typeof ranges]}
-                      onChange={(e) =>
-                        setRanges({ ...ranges, [key]: Number(e.target.value) })
-                      }
+                      type="checkbox"
+                      checked={accepted}
+                      onChange={(e) => setAccepted(e.target.checked)}
+                    />
+                    I reviewed these fictional assumptions and the planning
+                    limitations.
+                  </label>
+                  <div className="fs-button-row">
+                    <button className="fs-button" disabled={busy || !accepted}>
+                      <Play size={15} />
+                      {busy
+                        ? "Submitting…"
+                        : demonstration
+                          ? "Run earlier backup (1 h)"
+                          : "Run with backup"}
+                    </button>
+                    <button
+                      type="button"
+                      className="fs-button secondary"
+                      disabled={busy || !accepted}
+                      onClick={() => void task(() => execute(false))}
+                    >
+                      {demonstration ? "Run delayed backup (4 h)" : "Run baseline"}
+                    </button>
+                  </div>
+                </form>
+                <details>
+                  <summary>Advanced scenario and scheduled events</summary>
+                  <p>
+                    Versioned SI contract supports three nodes, six pumps, directed
+                    transfers, outages, piecewise geometry and route changes.
+                  </p>
+                  <Field label="Scenario JSON">
+                    <textarea
+                      rows={14}
+                      value={advanced}
+                      onChange={(e) => setAdvanced(e.target.value)}
                     />
                   </Field>
-                ))}
-              </div>
-              <button
-                className="fs-button secondary"
-                disabled={busy || !accepted}
-                onClick={() => void task(sensitivityRun)}
-              >
-                Run assumption envelope
-              </button>
-            </details>
-            <SavedRuns runs={runs} onSelect={setRun} />
+                  <button
+                    className="fs-button secondary"
+                    onClick={() =>
+                      void task(async () => {
+                        const parsed = scenarioSchema.parse(JSON.parse(advanced));
+                        setScenario(parsed);
+                        setDemonstration(false);
+                        setDirty(true);
+                      })
+                    }
+                  >
+                    Apply edited contract
+                  </button>
+                </details>
+                <details>
+                  <summary>Bounded sensitivity run</summary>
+                  <p>
+                    Seeded uniform samples of stated ranges. This produces an
+                    assumption envelope, not calibrated probabilities.
+                  </p>
+                  <div className="fs-form-columns">
+                    {[
+                      ["inflowLow", "Inflow minimum (m³/h)"],
+                      ["inflowHigh", "Inflow maximum (m³/h)"],
+                      ["pumpLow", "P1 minimum (m³/h)"],
+                      ["pumpHigh", "P1 maximum (m³/h)"],
+                      ["delayLow", "Backup earliest (h)"],
+                      ["delayHigh", "Backup latest (h)"],
+                      ["samples", "Samples (1–100)"],
+                    ].map(([key, label]) => (
+                      <Field key={key} label={label}>
+                        <input
+                          type="number"
+                          min={0}
+                          max={key === "samples" ? 100 : 360000}
+                          step="any"
+                          value={ranges[key as keyof typeof ranges]}
+                          onChange={(e) =>
+                            setRanges({ ...ranges, [key]: Number(e.target.value) })
+                          }
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                  <button
+                    className="fs-button secondary"
+                    disabled={busy || !accepted}
+                    onClick={() => void task(sensitivityRun)}
+                  >
+                    Run assumption envelope
+                  </button>
+                </details>
+              </>
+            ) : (
+              <p className="fs-help">Clone the workspace to freeze its current conditions and review the fictional assumptions before running a calculation.</p>
+            )}
           </aside>
-          <section className="fs-lab-results">
+          <div className="fs-scenario-main fs-lab-results">
+            {result?.status === "completed" && (
+              <section className="fs-panel" aria-label="Main calculated outcome">
+                <h2>{String(active?.data.name || "Calculated water outcome")}</h2>
+                <p>
+                  Final storage{" "}
+                  <strong>{result.summary.finalStorageM3.toFixed(2)} m³</strong> ·
+                  peak level{" "}
+                  <strong>
+                    {peakLevel(
+                      active?.data.scenario,
+                      nodeId,
+                      result.summary.peakVolumeM3[nodeId],
+                    ).toFixed(2)}{" "}
+                    m
+                  </strong>
+                  .
+                </p>
+                <p>
+                  {result.thresholds
+                    .map(
+                      (t) =>
+                        `${t.label}: ${t.firstCrossingSeconds === null ? "not crossed in this run" : `crossed at ${formatElapsed(t.firstCrossingSeconds)}`}`,
+                    )
+                    .join(". ")}
+                  .
+                </p>
+                {baseline && (
+                  <p role="status">
+                    Under these fictional assumptions, the selected run ends with{" "}
+                    {result.summary.finalStorageM3.toFixed(2)} m³ of water, compared
+                    with {baseline.summary.finalStorageM3.toFixed(2)} m³ in the
+                    comparison run (
+                    {Math.abs(
+                      baseline.summary.finalStorageM3 - result.summary.finalStorageM3,
+                    ).toFixed(2)}{" "}
+                    m³{" "}
+                    {baseline.summary.finalStorageM3 >= result.summary.finalStorageM3
+                      ? "less"
+                      : "more"}
+                    ). Compare the saved assumptions as well as the outcome.
+                  </p>
+                )}
+              </section>
+            )}
             {dirty && active && (
               <div className="fs-alert" role="status">
                 Inputs changed. The displayed result belongs to the saved run
@@ -1104,26 +1036,61 @@ export function Simulator({ data, post, refresh, notify }: ViewProps) {
               </>
             ) : (
               !active && (
-                <section className="fs-panel fs-lab-empty">
-                  <Empty title="A fresh calculation starts here">
-                    Run a baseline with current configured pumping, then run a
-                    scenario with backup activation. Save multiple runs to
-                    compare them on the same axes.
-                  </Empty>
-                  <div className="fs-flow-diagram">
-                    <span>Frozen inputs</span>
-                    <ArrowRight />
-                    <span>Water balance</span>
-                    <ArrowRight />
-                    <span>Route feasibility</span>
-                  </div>
+                <section className="fs-panel">
+                  <h3>Water results</h3>
+                  <p>{scenario ? "Run the scenario to see water levels and route outcomes here." : "Clone the workspace to set up a calculation, or open a saved run."}</p>
                 </section>
               )
             )}
-          </section>
-        </div>
-      )}
-    </>
+            {runs.length > 0 && <SavedRuns runs={runs} onSelect={setRun} />}
+            <details className="fs-panel">
+              <summary>Verification and independent evaluation status</summary>
+              <button
+                className="fs-button secondary"
+                onClick={() =>
+                  void task(async () => {
+                    const response = await fetch("/api/workspace/evaluation");
+                    if (!response.ok)
+                      throw new Error("Evaluation evidence unavailable.");
+                    setEvaluation(await response.json());
+                  })
+                }
+              >
+                Load recorded evaluation evidence
+              </button>
+              {evaluation && (
+                <>
+                  <p>
+                    Constructed numerical cases: {evaluation.numerical.passed} passed,{" "}
+                    {evaluation.numerical.failed} failed. Independent review: pending.
+                  </p>
+                  <p>
+                    Text: {evaluation.text.candidates} provisional candidates,{" "}
+                    {evaluation.text.independentlyReviewed} independently reviewed.
+                    Provider quality evaluation has not run.
+                  </p>
+                  <p>
+                    Vision: {evaluation.vision.sourceClips} licensed/consented clips
+                    supplied. PPE accuracy and live alert latency are unverified.
+                  </p>
+                  <ul>
+                    {evaluation.numerical.limitations.map((x: string) => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
+                  <pre>
+                    {JSON.stringify(
+                      evaluation.numerical.performance24h3nodes6pumps,
+                      null,
+                      2,
+                    )}
+                  </pre>
+                </>
+              )}
+            </details>
+          </div>
+      </div>
+    </section>
   );
 }
 function formatElapsed(seconds: number) {
@@ -1146,9 +1113,6 @@ function peakLevel(scenario: Scenario | undefined, id: string, volume: number) {
 function round(n: number) {
   return Math.round(n * 1e6) / 1e6;
 }
-function FlaskIcon() {
-  return <GitCompareArrows size={22} />;
-}
 function SavedRuns({
   runs,
   onSelect,
@@ -1157,7 +1121,7 @@ function SavedRuns({
   onSelect: (r: Row) => void;
 }) {
   return (
-    <div className="fs-saved-runs">
+    <section className="fs-panel fs-saved-runs">
       <h3>Saved runs</h3>
       {runs.slice(0, 12).map((r) => (
         <button className="fs-saved-run" key={r.id} onClick={() => onSelect(r)}>
@@ -1170,8 +1134,7 @@ function SavedRuns({
           </Tag>
         </button>
       ))}
-      {!runs.length && <small>No runs saved yet.</small>}
-    </div>
+    </section>
   );
 }
 function WaterChart({

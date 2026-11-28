@@ -20,6 +20,7 @@ const outcomeText: Record<string, string> = { "reached-exit": "Reached an exit",
 type Result = {
   inputHash: string;
   engines: Record<string, string>;
+  hydraulics?: { dischargeM3s: number; headLossAt10LpsM: number; assumptions: string };
   flooding: { sumpId: string; dangerLevelM: number; firstDangerSeconds: number | null; peakLevelM: number; series: { t: number; levelM: number }[] };
   closures: { tunnelId: string; atSeconds: number; source: string }[];
   escape: {
@@ -111,7 +112,7 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
   // A draft saved by the assistant opens pre-filled; nothing in it has been run.
   const draft = params.get("draft") ? rows(data, "scenario-draft").find((d) => d.id === params.get("draft")) : undefined;
   const ds = draft?.data.scenario as
-    | { name: string; template: "pump-failure" | "blocked-tunnel"; peopleSource: "current-declarations" | "planned-headcount"; plannedHeadcount: Record<string, number>; water: { sumpId: string; dutyPumpId: string; backupPumpId: string | null; failAtMinutes: number; backupStartMinutes: number | null; inflowM3h: number | null; initialVolumeM3: number | null }; blockedTunnels: { tunnelId: string; atMinutes: number }[]; evacuationOrderMinutes: number; preMovementMinutes: { min: number; max: number }; speed: { mean: number; sd: number }; horizonMinutes: number; seed: number; endurance: { selfRescuerRatedMinutes: number | null; refugeConsumptionM3PerPersonHour: number | null } }
+    | { name: string; template: "pump-failure" | "blocked-tunnel"; peopleSource: "current-declarations" | "planned-headcount"; plannedHeadcount: Record<string, number>; water: { sumpId: string; dutyPumpId: string; backupPumpId: string | null; failAtMinutes: number; backupStartMinutes: number | null; inflowM3h: number | null; initialVolumeM3: number | null; epanetHeadLossM?: number }; blockedTunnels: { tunnelId: string; atMinutes: number }[]; evacuationOrderMinutes: number; preMovementMinutes: { min: number; max: number }; speed: { mean: number; sd: number }; horizonMinutes: number; seed: number; endurance: { selfRescuerRatedMinutes: number | null; refugeConsumptionM3PerPersonHour: number | null } }
     | undefined;
   const [f, setF] = useState({
     name: ds?.name || params.get("name") || `${duty?.name || "Pump"} failure`,
@@ -123,6 +124,7 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
     backupPumpId: ds ? ds.water.backupPumpId || "" : backup?.id || "",
     failAt: ds?.water.failAtMinutes ?? 0,
     backupStart: (ds?.water.backupStartMinutes == null ? "" : String(ds.water.backupStartMinutes)) as string,
+    epanetLoss: ds?.water.epanetHeadLossM?.toString() ?? "",
     inflow: ds?.water.inflowM3h == null ? "" : String(ds.water.inflowM3h),
     initial: ds?.water.initialVolumeM3 == null ? "" : String(ds.water.initialVolumeM3),
     blockedTunnel: ds?.blockedTunnels[0]?.tunnelId || model.tunnels[0]?.id || "",
@@ -137,6 +139,44 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
     rescuer: ds ? (ds.endurance.selfRescuerRatedMinutes == null ? "" : String(ds.endurance.selfRescuerRatedMinutes)) : "30",
     consumption: ds?.endurance.refugeConsumptionM3PerPersonHour == null ? "" : String(ds.endurance.refugeConsumptionM3PerPersonHour),
   });
+  const trainingSump = model.sumps.find((item) => item.id === "S1");
+  const canLoadTraining = model.meta.fictional && model.meta.source === "template" && !draft &&
+    !params.has("report") && !params.has("concern") && trainingSump &&
+    model.tunnels.some((tunnel) => tunnel.id === "T4") &&
+    ["P1", "P2"].every((id) => model.pumps.some((pump) => pump.id === id && pump.sumpId === trainingSump.id));
+
+  function loadHydraulics() {
+    setF((current) => ({
+      ...current, name: "EPANET · Clear discharge line", template: "pump-failure",
+      sumpId: "S1", dutyPumpId: "P1", backupPumpId: "P2", failAt: 0,
+      backupStart: "5", inflow: "", initial: "54", epanetLoss: "10", order: 80, horizon: 120,
+    }));
+    setChecking(null);
+    setError("");
+  }
+
+  function loadTraining(blockage: boolean) {
+    setF((current) => ({
+      ...current,
+      name: blockage ? "East drive blockage with early backup" : "Flooding with delayed evacuation",
+      template: blockage ? "blocked-tunnel" : "pump-failure",
+      sumpId: "S1",
+      dutyPumpId: "P1",
+      backupPumpId: blockage ? "P2" : "",
+      failAt: 0,
+      backupStart: blockage ? "5" : "",
+      inflow: "",
+      initial: "",
+      epanetLoss: "",
+      blockedTunnel: "T4",
+      blockedAt: 5,
+      order: blockage ? 5 : 100,
+      horizon: 120,
+    }));
+    setChecking(null);
+    setError("");
+  }
+
   const [checking, setChecking] = useState<{ ok: boolean; problems: string[]; people: number } | null>(null);
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const body = () => ({
@@ -153,6 +193,7 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
       backupStartMinutes: f.backupStart === "" ? null : Number(f.backupStart),
       inflowM3h: f.inflow === "" ? null : Number(f.inflow),
       initialVolumeM3: f.initial === "" ? null : Number(f.initial),
+      ...(f.epanetLoss !== "" ? { epanetHeadLossM: Number(f.epanetLoss) } : {}),
     },
     blockedTunnels: f.template === "blocked-tunnel" ? [{ tunnelId: f.blockedTunnel, atMinutes: Number(f.blockedAt) }] : [],
     evacuationOrderMinutes: Number(f.order),
@@ -193,6 +234,15 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
         </p>
       )}
       <p className="fs-help">Mine model revision {revision} ({model.meta.fictional ? "fictional training mine" : model.meta.name}). Times are minutes after the scenario starts.</p>
+      {canLoadTraining && (
+        <fieldset className="fs-group">
+          <legend>Training scenarios</legend>
+          <button type="button" className="fs-button secondary" disabled={busy} onClick={() => loadTraining(true)}>Load east drive blockage</button>{" "}
+          <button type="button" className="fs-button secondary" disabled={busy} onClick={() => loadTraining(false)}>Load delayed evacuation</button>
+          <button type="button" className="fs-button secondary" disabled={busy} onClick={loadHydraulics}>Load EPANET discharge study</button>
+          <p className="fs-help">Loads editable fictional inputs for water, timing, and closures. Your people and movement settings stay selected.</p>
+        </fieldset>
+      )}
       <Field label="Name">
         <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       </Field>
@@ -225,6 +275,11 @@ function Builder({ data, model, revision, post, onStarted }: { data: ViewProps["
           </select>
         </Field>
         {n("backupStart", "Backup starts at (min, blank = never)")}
+        {model.meta.fictional && (
+          <Field label="EPANET head loss at 10 L/s (m)" help="Optional fictional backup discharge model with fixed suction and outlet heads. Leave blank for fixed pump capacity.">
+            <input type="number" min={1} max={100} step="any" value={f.epanetLoss} onChange={(e) => setF({ ...f, epanetLoss: e.target.value })} />
+          </Field>
+        )}
       </fieldset>
       {f.template === "blocked-tunnel" && (
         <fieldset className="fs-group">
@@ -310,6 +365,39 @@ function positionAt(path: [number, number, number][], start: { x: number; y: num
   const last = path[path.length - 1];
   return [last[1], last[2]];
 }
+function HydraulicComparison({ run, result, post, refresh }: { run: Row; result: NonNullable<Result["hydraulics"]>; post: ViewProps["post"]; refresh: ViewProps["refresh"] }) {
+  const [loss, setLoss] = useState(result.headLossAt10LpsM === 30 ? "10" : "30");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <section aria-label="EPANET discharge" className="fs-group">
+      <h4>EPANET backup discharge</h4>
+      <p><strong>{(result.dischargeM3s * 3600).toFixed(2)} m³/h</strong> at {result.headLossAt10LpsM} m line loss at 10 L/s.</p>
+      <p className="fs-help">{result.assumptions}</p>
+      <form onSubmit={async (event) => {
+        event.preventDefault();
+        setBusy(true);
+        setMessage("");
+        try {
+          await post(`escape/runs/${run.id}/compare-discharge`, { headLossM: Number(loss) });
+          await refresh();
+          setMessage("Comparison submitted with the same saved roster and assumptions. Open it from saved runs when complete.");
+        } catch (error) {
+          setMessage((error as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <Field label="Comparison head loss at 10 L/s (m)">
+          <input type="number" min={1} max={100} step="any" required value={loss} onChange={(event) => setLoss(event.target.value)} />
+        </Field>
+        <button type="submit" className="fs-button secondary" disabled={busy}>Run discharge comparison</button>
+        {message && <p role="status">{message}</p>}
+      </form>
+    </section>
+  );
+}
+
 function RunView({ run, model, data, post, refresh, notify, runs, live }: { run: Row; model: MineModel; data: ViewProps["data"]; post: ViewProps["post"]; refresh: ViewProps["refresh"]; notify: ViewProps["notify"]; runs: Row[]; live: Record<string, Row> }) {
   const r = run.data.result as Result | null;
   const status = String(run.data.status);
@@ -443,6 +531,7 @@ function Completed({ run, r, model, data, post, refresh, notify, runs, live }: {
           <dt>Sump danger level ({r.flooding.dangerLevelM} m)</dt>
           <dd>{r.flooding.firstDangerSeconds === null ? `not reached within the horizon (peak ${r.flooding.peakLevelM.toFixed(2)} m)` : `reached at ${hm(r.flooding.firstDangerSeconds)}; closes ${r.closures.map((c) => c.tunnelId).join(", ")}`}</dd>
         </dl>
+        {r.hydraulics && <HydraulicComparison run={run} result={r.hydraulics} post={post} refresh={refresh} />}
         <h4>Named results</h4>
         {cut.length ? (
           <ul>
@@ -638,6 +727,9 @@ function Compare({ run, r, runs, data, post }: { run: Row; r: Result; runs: Row[
             {line("Cut off", String(r.escape.totals["cut-off"]), String(o.escape.totals["cut-off"]))}
             {line("Reached safety", String(Number(r.escape.totals["reached-exit"]) + Number(r.escape.totals["reached-refuge"])), String(Number(o.escape.totals["reached-exit"]) + Number(o.escape.totals["reached-refuge"])))}
             {line("Everyone out (T100)", hm(r.escape.times.t100), hm(o.escape.times.t100))}
+            {(r.hydraulics || o.hydraulics) && line("EPANET backup discharge",
+              r.hydraulics ? `${(r.hydraulics.dischargeM3s * 3600).toFixed(2)} m³/h` : "Unavailable",
+              o.hydraulics ? `${(o.hydraulics.dischargeM3s * 3600).toFixed(2)} m³/h` : "Unavailable")}
             {line("Sump danger level reached", hm(r.flooding.firstDangerSeconds), hm(o.flooding.firstDangerSeconds))}
           </tbody>
         </table>
@@ -701,6 +793,9 @@ export function Scenarios(props: ViewProps) {
           Water laboratory
         </button>
       </div>
+      {tab === "water" && props.data.entities.some((row) => row.kind === "mine-model-revision" && row.data.status === "published" && row.data.model?.meta?.fictional === true) && (
+        <button type="button" className="fs-inline-link" onClick={() => setTab("escape")}>Open EPANET discharge studies in Escape</button>
+      )}
       {tab === "escape" ? <EscapeScenarios {...props} /> : tab === "cage" ? <Cage {...props} /> : tab === "vent" ? <Vent {...props} /> : <WaterLab {...props} />}
     </>
   );

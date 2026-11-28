@@ -31,6 +31,7 @@ export function PlanView({
   counts = {},
   selected,
   focusZone,
+  demoZone,
   onSelect,
   onPlanClick,
   closed,
@@ -45,6 +46,7 @@ export function PlanView({
   counts?: Record<string, number>;
   selected?: string | null;
   focusZone?: string | null;
+  demoZone?: string;
   onSelect?: (id: string) => void;
   onPlanClick?: (x: number, y: number) => void;
   closed?: Set<string>;
@@ -66,6 +68,10 @@ export function PlanView({
   const unit = Math.max(W, H) / 100;
   const colour = zoneColour(model);
   const j = (id: string) => model.junctions.find((x) => x.id === id);
+  const demoTunnels = model.zones.find((zone) => zone.id === demoZone)?.tunnelIds;
+  const zoneTunnel = demoTunnels && model.tunnels.find((t) => demoTunnels.includes(t.id));
+  const demoStart = zoneTunnel && j(zoneTunnel.from);
+  const demoEnd = zoneTunnel && j(zoneTunnel.to);
   const click = (e: MouseEvent<SVGSVGElement>) => {
     if (!onPlanClick || !svg.current) return;
     const pt = svg.current.createSVGPoint();
@@ -199,6 +205,14 @@ export function PlanView({
           </g>
         );
       })}
+      {demoStart && demoEnd && (
+        <g aria-hidden="true" data-testid="demo-zone-pulse" pointerEvents="none"
+          transform={`translate(${sx((demoStart.x + demoEnd.x) / 2)},${sy((demoStart.y + demoEnd.y) / 2)})`}>
+          <circle className="fs-demo-zone-ring" r={unit * 2.3} fill="none" stroke="#13795b" strokeWidth={unit * 0.3} />
+          <circle r={unit * 1.2} fill="#13795b" stroke="white" strokeWidth={unit * 0.35} />
+          <text x={unit * 2} y={-unit * 1.6} fontSize={unit * 2.2} fill="#075b45" stroke="white" strokeWidth={unit * 0.45} paintOrder="stroke">Demo</text>
+        </g>
+      )}
       {dots.map((d) => (
         <circle key={d.id} cx={sx(d.x)} cy={sy(d.y)} r={unit * 1.1} fill={d.tone === "cut-off" ? "#b42318" : d.tone === "safe" ? "#246752" : d.tone === "waiting" ? "#b0661b" : "#142a3c"} stroke="#fff" strokeWidth={unit * 0.25}>
           {d.label && <title>{d.label}</title>}

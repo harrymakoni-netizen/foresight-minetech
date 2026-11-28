@@ -70,6 +70,14 @@ test("a demo SOS stays open after acknowledgement and leaves the roll intact", a
   await monitor.getByText("Send a controlled demo event").click();
   await monitor.getByLabel("Demo receiver").selectOption("east-bench");
   await monitor.getByLabel("Demo tag").selectOption("demo-tag");
+  await monitor.getByRole("button", { name: "Start demo tracking" }).click();
+  const pulse = monitor.getByTestId("demo-zone-pulse");
+  await expect(pulse).toBeVisible();
+  await expect(monitor.getByText(/Demo tracking · demo-tag · approximate zone/)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pulse.locator(".fs-demo-zone-ring")).toHaveCSS("animation-name", "none");
+  await monitor.getByRole("button", { name: "Stop demo tracking" }).click();
+  await expect(pulse).toHaveCount(0);
   await monitor.getByLabel("Demo event").selectOption("sos");
   await monitor.getByRole("button", { name: "Record demo event" }).click();
   await expect(monitor.getByText("SOS · Rudo C. (fictional)", { exact: true })).toBeVisible();

@@ -31,3 +31,44 @@ test("report → scenario builder pre-filled → run → explanation from the re
   await expect(explanation).toContainText("Not available");
   await expect(explanation).toContainText("Self-rescuer rated duration").catch(() => {});
 });
+
+test("training presets compare an explicit blockage with a flood-driven closure", async ({ page }) => {
+  await page.goto("/#scenarios");
+  const builder = page.getByLabel("Scenario builder", { exact: true });
+  await builder.getByRole("button", { name: "Load east drive blockage" }).click();
+  await expect(builder.getByLabel("Tunnel", { exact: true })).toHaveValue("T4");
+  await expect(builder.getByLabel("Backup starts at", { exact: false })).toHaveValue("5");
+  await builder.getByRole("button", { name: "Run scenario", exact: true }).click();
+  const results = page.locator(".fs-results");
+  await expect(results).toContainText("✓ balanced", { timeout: 90_000 });
+  await expect(results).toContainText("not reached within the horizon");
+  await builder.getByRole("button", { name: "Load delayed evacuation" }).click();
+  await expect(builder.getByLabel("Evacuation ordered at", { exact: false })).toHaveValue("100");
+  await builder.getByRole("button", { name: "Run scenario", exact: true }).click();
+  await expect(results).toContainText("reached at 1 h 40 min");
+  await expect(results).toContainText("✓ balanced");
+});
+
+test("EPANET discharge comparison reuses the same frozen roster", async ({ page }) => {
+  await page.goto("/#simulator");
+  await page.getByRole("button", { name: "Open EPANET discharge studies in Escape" }).click();
+  await page.getByRole("button", { name: "Load EPANET discharge study" }).click();
+  await page.getByRole("button", { name: "Run scenario", exact: true }).click();
+
+  const results = page.locator(".fs-results");
+  await expect(results).toContainText("24.00 m³/h", { timeout: 90_000 });
+  await expect(results).toContainText("not reached within the horizon");
+  await page.getByRole("button", { name: "Run discharge comparison" }).click();
+  await page.getByRole("button", { name: "EPANET comparison · 30 m loss", exact: true }).click();
+  await expect(results).toContainText("14.40 m³/h", { timeout: 90_000 });
+  await expect(results).toContainText("reached at 1 h 20 min");
+  await expect(results).toContainText("✓ balanced");
+  const runs = await page.evaluate(async () => {
+    const state = await fetch("/api/workspace/state", { cache: "no-store" }).then((response) => response.json());
+    return state.entities.filter((entity: { kind: string }) => entity.kind === "escape-run");
+  });
+  const comparison = runs.find((run: { data: { hydraulicComparisonOf?: string } }) => run.data.hydraulicComparisonOf);
+  const original = runs.find((run: { id: string }) => run.id === comparison.data.hydraulicComparisonOf);
+  expect(comparison.data.peopleSnapshot).toEqual(original.data.peopleSnapshot);
+  expect(comparison.data.mineModelRevisionId).toEqual(original.data.mineModelRevisionId);
+});

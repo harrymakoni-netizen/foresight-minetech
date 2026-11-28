@@ -28,6 +28,7 @@ export const escapeScenarioSchema = z
         backupStartMinutes: z.number().min(0).max(1440).nullable(),
         inflowM3h: z.number().min(0).max(1e5).nullable(),
         initialVolumeM3: z.number().min(0).max(1e7).nullable(),
+        epanetHeadLossM: z.number().min(1).max(100).optional(),
       })
       .strict(),
     blockedTunnels: z.array(z.object({ tunnelId: z.string(), atMinutes: z.number().min(0).max(1440) }).strict()).max(20).default([]),
@@ -100,6 +101,7 @@ export function chainInput(ctx: Context, s: EscapeScenario, model: MineModel, re
       backupPumpId: s.water.backupPumpId,
       failAtSeconds: minutes(s.water.failAtMinutes),
       backupStartSeconds: s.water.backupStartMinutes === null ? null : minutes(s.water.backupStartMinutes),
+      ...(s.water.epanetHeadLossM !== undefined ? { epanetHeadLossM: s.water.epanetHeadLossM } : {}),
       ...(s.water.inflowM3h !== null ? { inflowM3h: s.water.inflowM3h } : {}),
       ...(s.water.initialVolumeM3 !== null ? { initialVolumeM3: s.water.initialVolumeM3 } : {}),
     },
@@ -129,6 +131,9 @@ export async function scenarioPreflight(ctx: Context, input: unknown) {
     if ((s.water.inflowM3h ?? sump.inflowM3h) === null) problems.push(`${sump.name} inflow is not entered.`);
     if ((s.water.initialVolumeM3 ?? sump.initialVolumeM3) === null) problems.push(`${sump.name} starting volume is not entered.`);
   }
+  if (s.water.epanetHeadLossM !== undefined && (!model.meta.fictional || !s.water.backupPumpId ||
+    s.water.backupPumpId === s.water.dutyPumpId || s.water.backupStartMinutes === null))
+    problems.push("EPANET training mode needs a fictional mine, distinct duty and backup pumps, and a backup start.");
   for (const id of [s.water.dutyPumpId, ...(s.water.backupPumpId ? [s.water.backupPumpId] : [])]) {
     const p = model.pumps.find((x) => x.id === id);
     if (!p) problems.push(`Pump ${id} is not in the published model.`);
@@ -145,11 +150,31 @@ export async function startEscapeRun(ctx: Context, input: unknown) {
   const s = escapeScenarioSchema.parse(input);
   const check = await scenarioPreflight(ctx, s);
   if (!check.ok) throw new DomainError(422, "PREFLIGHT_FAILED", "Scenario preflight failed: " + check.problems.join(" "));
-  await useBudget(ctx, "simulation", 40);
   const rev = (await publishedModel(ctx))!;
   const model = rev.data.model as MineModel;
   const { people } = await peopleSnapshot(ctx, s, model);
-  const timeOrigin = new Date().toISOString();
+  return saveEscapeRun(ctx, s, rev, people, new Date().toISOString());
+}
+
+export async function compareHydraulicDischarge(ctx: Context, originalId: string, input: unknown) {
+  requireRunner(ctx);
+  const { headLossM } = z.object({ headLossM: z.number().min(1).max(100) }).strict().parse(input);
+  const original = await get(ctx, originalId, "escape-run");
+  const scenario = escapeScenarioSchema.parse(original.data.scenario);
+  if (original.data.status !== "completed" || scenario.water.epanetHeadLossM === undefined || !Array.isArray(original.data.peopleSnapshot))
+    throw new DomainError(422, "COMPARISON_INPUT", "Choose a completed EPANET run with a saved roster.");
+  if (headLossM === scenario.water.epanetHeadLossM)
+    throw new DomainError(422, "COMPARISON_INPUT", "Enter a different discharge head loss.");
+  const rev = await get(ctx, String(original.data.mineModelRevisionId), "mine-model-revision");
+  const comparison = { ...scenario, name: `EPANET comparison · ${headLossM} m loss`, water: { ...scenario.water, epanetHeadLossM: headLossM } };
+  return saveEscapeRun(ctx, comparison, rev, original.data.peopleSnapshot as Awaited<ReturnType<typeof peopleSnapshot>>["people"],
+    String(original.data.timeOrigin ?? original.data.submittedAt), original.id);
+}
+
+async function saveEscapeRun(ctx: Context, s: EscapeScenario, rev: Awaited<ReturnType<typeof get>>,
+  people: Awaited<ReturnType<typeof peopleSnapshot>>["people"], timeOrigin: string, comparisonOf?: string) {
+  await useBudget(ctx, "simulation", 40);
+  const model = rev.data.model as MineModel;
   const input2 = chainInput(ctx, s, model, rev.id, people, timeOrigin);
   const run = await insert(
     ctx,
@@ -163,12 +188,14 @@ export async function startEscapeRun(ctx: Context, input: unknown) {
       startAssumption: "Declared or planned people spread along their zone's walkable area (seeded jupedsim.distribute_by_number); not live locations",
       status: "queued",
       jobId: randomUUID(),
-      submittedAt: timeOrigin,
+      timeOrigin,
+      submittedAt: new Date().toISOString(),
+      ...(comparisonOf ? { hydraulicComparisonOf: comparisonOf } : {}),
       result: null,
       error: null,
     },
     null,
-    [{ id: rev.id, relation: "mine-model-revision" }, ...(s.sourceReportId ? [{ id: s.sourceReportId, relation: "source-report" }] : [])],
+    [{ id: rev.id, relation: "mine-model-revision" }, ...(comparisonOf ? [{ id: comparisonOf, relation: "hydraulic-comparison" }] : []), ...(s.sourceReportId ? [{ id: s.sourceReportId, relation: "source-report" }] : [])],
   );
   return await dispatch(ctx, run, "escape-chain", input2);
 }

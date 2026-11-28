@@ -14,7 +14,7 @@ import hashlib
 import json
 import math
 
-from . import engine, escape
+from . import engine, escape, epanet_discharge
 from . import network as net
 
 CHAIN_VERSION = "flood-escape-chain-1.0.0"
@@ -41,6 +41,11 @@ def water_scenario(inp: dict) -> tuple[dict, dict]:
     backup = next((p for p in pumps if p["id"] == w.get("backupPumpId")), None) if w.get("backupPumpId") else None
     if duty is None:
         raise ChainInputError(f"pump {w['dutyPumpId']} does not serve sump {sump['id']}")
+    loss = w.get("epanetHeadLossM")
+    if loss is not None:
+        epanet_discharge.validate_loss(loss)
+        if m.get("meta", {}).get("fictional") is not True or not backup or backup["id"] == duty["id"] or w.get("backupStartSeconds") is None:
+            raise ChainInputError("EPANET training mode needs a fictional mine, distinct duty and backup pumps, and a backup start.")
     missing = []
     inflow = w.get("inflowM3h", sump.get("inflowM3h"))
     initial = w.get("initialVolumeM3", sump.get("initialVolumeM3"))
@@ -86,6 +91,20 @@ def run_chain(raw: dict, cancelled=lambda: False, trajectories=True) -> dict:
     digest = _hash(inp)
     warnings = []
     water, sump = water_scenario(inp)
+    hydraulics = None
+    loss = inp["water"].get("epanetHeadLossM")
+    if loss is not None and not cancelled():
+        discharge = epanet_discharge.solve_discharge(loss)
+        start = inp["water"]["backupStartSeconds"]
+        pump_id = inp["water"]["backupPumpId"]
+        water["events"].append({"type": "pump_capacity", "atSeconds": start, "pumpId": pump_id, "capacityM3s": discharge})
+        hydraulics = {
+            "engine": "EPANET 2.3.5 (epanet-js 0.9.0)",
+            "pumpId": pump_id, "startSeconds": start, "headLossAt10LpsM": loss,
+            "dischargeM3s": discharge, "suctionHeadM": 0, "outletHeadM": 10,
+            "pumpCurve": [{"flowLps": 0, "headM": 30}, {"flowLps": 5, "headM": 20}, {"flowLps": 10, "headM": 10}],
+            "assumptions": "Fictional fixed suction and outlet heads. The sump level does not feed back into pump discharge.",
+        }
     flood = engine.solve(water, cancelled)
     if flood.get("status") != "completed":
         return {"status": flood.get("status", "failed"), "chainVersion": CHAIN_VERSION, "inputHash": digest}
@@ -110,6 +129,9 @@ def run_chain(raw: dict, cancelled=lambda: False, trajectories=True) -> dict:
         "warnings": warnings + ["One-way handoff: flooding closes tunnels at a time; it is not a coupled simulation.",
                                 "Planning calculation under stated assumptions. Simulated arrival never marks a real person accounted for."],
     }
+    if hydraulics:
+        result["hydraulics"] = hydraulics
+        result["engines"]["hydraulics"] = hydraulics["engine"]
     if trajectories:
         result["trajectories"] = esc["trajectories"]
         result["playback"] = playback(esc)

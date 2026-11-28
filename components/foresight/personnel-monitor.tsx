@@ -20,6 +20,7 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const [source, setSource] = useState<"physical" | "demo">("physical");
   const [kind, setKind] = useState("receiver");
   const [selection, select] = useState("");
+  const [trackingTag, setTrackingTag] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);
@@ -35,7 +36,10 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const tags = visible.filter((d) => d.data.kind === "wearable");
   const selected = visible.find((d) => d.id === selection);
   const selectedAlert = activeAlerts.find((a) => a.id === selection);
-  const focusZone = selectedAlert?.data.zoneId ?? (selected?.data.kind === "receiver" ? selected.zoneId : selected?.data.lastZoneId);
+  const tracked = origin === "demo" && tags.find((tag) => tag.data.code === trackingTag);
+  const demoZone = tracked && isRecent(tracked.data.observedAt, now) && typeof tracked.data.lastZoneId === "string"
+    ? tracked.data.lastZoneId : undefined;
+  const focusZone = selectedAlert?.data.zoneId ?? (selected?.data.kind === "receiver" ? selected.zoneId : selected?.data.lastZoneId) ?? demoZone;
   const zone = (id: unknown) => model.zones.find((z) => z.id === id)?.name ?? "Unknown zone";
   const name = (id: unknown) => people.find((p) => p.id === id)?.data.name ?? "Unknown person";
   const tagFor = (personId: string) => tags.find((t) => t.data.personId === personId);
@@ -71,10 +75,20 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const timestamp = Date.now();
-    void action(() => post("personnel/demo", {
-      mineId: data.workspace.id, eventId: crypto.randomUUID(), observedAt: new Date(timestamp).toISOString(),
-      type: form.get("type"), deviceId: form.get("wearable"), receiverId: form.get("receiver"), sequence: timestamp,
-    }), "Demo event recorded.");
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const startsTracking = submitter?.getAttribute("value") === "start";
+    const deviceId = String(form.get("wearable"));
+    void action(async () => {
+      await post("personnel/demo", {
+        mineId: data.workspace.id, eventId: crypto.randomUUID(), observedAt: new Date(timestamp).toISOString(),
+        type: startsTracking ? "observation" : form.get("type"),
+        deviceId, receiverId: form.get("receiver"), sequence: timestamp,
+      });
+      if (startsTracking) {
+        select("");
+        setTrackingTag(deviceId);
+      }
+    }, startsTracking ? "Demo tracking started." : "Demo event recorded.");
   }
 
   return (
@@ -84,7 +98,7 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
           <h3 id="personnel-monitor-heading">Personnel observations</h3>
           <p>{origin === "demo" ? "Demo telemetry" : "Physical telemetry"} · {recent} recently detected · {roster.length - recent} unknown or stale · {receivers.filter((d) => isRecent(d.data.observedAt, now)).length}/{receivers.length} receivers heard recently</p>
         </div>
-        {demo && <Field label="Observation source"><select value={source} onChange={(event) => setSource(event.target.value as typeof source)}><option value="physical">Physical</option><option value="demo">Demo</option></select></Field>}
+        {demo && <Field label="Observation source"><select value={source} onChange={(event) => { setSource(event.target.value as typeof source); setTrackingTag(null); }}><option value="physical">Physical</option><option value="demo">Demo</option></select></Field>}
       </div>
       {activeAlerts.length > 0 && (
         <section className="fs-panel" aria-labelledby="personnel-sos-heading">
@@ -103,7 +117,13 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
           ))}</ul>
         </section>
       )}
-      <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} label="Personnel observation zones on the published mine plan" />
+      <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} demoZone={demoZone} label="Personnel observation zones on the published mine plan" />
+      {trackingTag && origin === "demo" && (
+        <div>
+          <p>{demoZone ? `Demo tracking · ${trackingTag} · approximate zone: ${zone(demoZone)}` : "Demo observation is stale or unavailable."}</p>
+          <button type="button" className="fs-button secondary" onClick={() => { setTrackingTag(null); setMessage(""); }}>Stop demo tracking</button>
+        </div>
+      )}
       <p className="fs-help">Selecting a device highlights its receiver zone. A zone is approximate. A stale observation does not change the declared roll.</p>
       <ul>
         {roster.map((checkIn) => {
@@ -136,7 +156,8 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
           <Field label="Demo receiver"><select name="receiver" required><option value="">Choose a receiver</option>{receivers.map((r) => <option key={r.id}>{r.data.code}</option>)}</select></Field>
           <Field label="Demo tag"><select name="wearable" required><option value="">Choose a tag</option>{tags.map((t) => <option key={t.id}>{t.data.code}</option>)}</select></Field>
           <Field label="Demo event"><select name="type"><option value="observation">Zone observation</option><option value="sos">SOS</option></select></Field>
-          <button className="fs-button secondary" disabled={busy}>Record demo event</button>
+          <button className="fs-button secondary" disabled={busy}>Record demo event</button>{" "}
+          <button type="submit" className="fs-button secondary" value="start" disabled={busy}>Start demo tracking</button>
         </form>
       </details>}
       {message && <p role="status">{message}</p>}

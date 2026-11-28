@@ -1181,3 +1181,18 @@
   margin-top: 12px;
   padding-top: 12px;
 }
+
+.fs-demo-zone-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fs-demo-zone-pulse 2.4s ease-out infinite;
+}
+
+@keyframes fs-demo-zone-pulse {
+  from { transform: scale(0.6); opacity: 0.8; }
+  to { transform: scale(1.45); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-demo-zone-ring { animation: none; }
+}

@@ -160,3 +160,11 @@ A fan duty override replaces the curve with fixed flow. Signed natural pressure 
 ## Personnel telemetry bench API
 
 Supervisor operations: `POST /api/workspace/personnel/devices` provisions a receiver (`code, source, zoneId`) or wearable (`code, source, personId`) with a `kind` discriminator. `POST /api/workspace/personnel/alerts/:id/acknowledge` records the actor/time without closing the SOS. An opt-in fictional workspace can post synthetic packets to `/api/workspace/personnel/demo`. Physical packets use a separate mine-scoped bearer endpoint. See [the bench guide](PERSONNEL_BENCH.md) for the schemas and replay behavior.
+
+## EPANET discharge study
+
+The Escape run request accepts optional `water.epanetHeadLossM` (1–100 m at 10 L/s). It enables the fictional EPANET model for the backup pump. A separate backup pump and a start time are required. With the field omitted, the run uses configured effective pump capacity.
+
+`POST /api/workspace/escape/runs/:id/compare-discharge` accepts `{headLossM}` for a completed EPANET run. The new run links back to the original through `hydraulicComparisonOf` and reuses its saved mine revision, roster, timing, and movement assumptions. Select both completed runs in the Escape comparison table to see their pump discharge and modeled outcomes. The result records the EPANET version, the assumed pump curve and heads, and the discharge passed to the sump engine at backup start.
+
+The training study is accessible from Water laboratory via **Open EPANET discharge studies in Escape**. The fictional network uses fixed suction and outlet heads. It demonstrates the effect of an assumed discharge restriction and does not model site hydraulics or recalculate discharge as the water level changes. The worker needs Node and the pinned `epanet-js` npm dependency. A failed or unavailable hydraulic solve fails the scenario visibly.

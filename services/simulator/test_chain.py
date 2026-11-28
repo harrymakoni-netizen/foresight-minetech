@@ -1,6 +1,7 @@
 """Flooding → escape chain and Time to act (spec §16.1 Escape, Time to act).
 Run in the simulation venv."""
 import copy, json, pathlib, time, unittest
+from unittest.mock import patch
 
 from services.simulator import scenario_chain as chain
 
@@ -21,6 +22,32 @@ def chain_input(backup=None, order=5700, people=None, **params):
 
 
 class ChainTests(unittest.TestCase):
+    def test_epanet_discharge_schedule_closes_routes_only_in_restricted_case(self):
+        inputs = chain_input(300, order=4800, horizonSeconds=7200)
+        inputs["water"]["initialVolumeM3"] = 54
+        for loss, expected, crossing in [(10, 24, None), (30, 14.4, 4800)]:
+            with self.subTest(loss=loss):
+                inputs["water"]["epanetHeadLossM"] = loss
+                result = chain.run_chain(inputs, trajectories=False)
+                self.assertAlmostEqual(result["hydraulics"]["dischargeM3s"] * 3600, expected, places=5)
+                self.assertEqual(result["flooding"]["firstDangerSeconds"], crossing)
+                self.assertEqual(sorted(closure["tunnelId"] for closure in result["closures"]), [] if crossing is None else ["T4", "T6"])
+                self.assertTrue(result["escape"]["totals"]["balanced"])
+                self.assertLess(abs(result["flooding"]["conservationResidualM3"]), 1e-6)
+        inputs["water"]["epanetHeadLossM"] = -1
+        with self.assertRaisesRegex(ValueError, "head loss"):
+            chain.run_chain(inputs)
+
+    def test_epanet_failure_has_no_fixed_capacity_fallback_and_cancel_skips_solver(self):
+        inputs = chain_input(300)
+        inputs["water"]["epanetHeadLossM"] = 30
+        with patch.object(chain.epanet_discharge, "solve_discharge", side_effect=ValueError("hydraulic solve failed")) as solver:
+            with self.assertRaisesRegex(ValueError, "hydraulic solve failed"):
+                chain.run_chain(inputs)
+            solver.reset_mock()
+            self.assertEqual(chain.run_chain(inputs, cancelled=lambda: True)["status"], "cancelled")
+            solver.assert_not_called()
+
     def test_no_backup_floods_at_computed_time_and_closes_model_tunnels(self):
         r = chain.run_chain(chain_input(None))
         f = r["flooding"]

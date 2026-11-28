@@ -53,6 +53,7 @@ import {
 import { bindChannel, messagingConfig, messagingMode } from "@/lib/server/messaging";
 import { messagingHealth } from "@/lib/server/gateway";
 import {
+  compareHydraulicDischarge,
   escalateRun,
   planningResponse,
   pollEscape,
@@ -527,6 +528,7 @@ export async function POST(request: Request, route: RouteContext) {
       if (path[0] === "cage" && path[1] === "runs" && !path[2]) return await startCageRun(ctx, body);
       if (path[0] === "escape" && path[1] === "preflight") return await scenarioPreflight(ctx, body);
       if (path[0] === "escape" && path[1] === "runs" && !path[2]) return await startEscapeRun(ctx, body);
+      if (path[0] === "escape" && path[1] === "runs" && path[3] === "compare-discharge") return await compareHydraulicDischarge(ctx, path[2], body);
       if (path[0] === "escape" && path[1] === "runs" && path[3] === "escalate") return await escalateRun(ctx, path[2], body);
       if (path[0] === "escape" && path[1] === "runs" && path[3] === "response") return await planningResponse(ctx, path[2], body);
       if (path[0] === "escape" && path[1] === "time-to-act" && !path[2]) return await startTimeToAct(ctx, body);
