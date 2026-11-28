@@ -4,7 +4,7 @@
 // Wording rule: "declared underground", never "is underground".
 import { useEffect, useState } from "react";
 import { PersonnelMonitor } from "./personnel-monitor";
-import { AlertTriangle, MessageSquare, Radio, Siren, UserPlus, Users } from "lucide-react";
+import { AlertTriangle, Siren, UserPlus, Users } from "lucide-react";
 import { queue, queued, sync, type Queued } from "@/lib/client/queue";
 import {
   date,
@@ -94,8 +94,6 @@ export function UndergroundNow({ data, post, refresh, notify }: ViewProps) {
       .catch(() => {});
   }, [data]);
   const shafts = m?.config.shafts || [];
-  const gateway = m?.gateways[0];
-  const gatewayOk = gateway?.status === "online" && !gateway.stale;
   return (
     <section aria-labelledby="underground-heading" className="fs-underground">
       <h2 id="underground-heading" className="fs-sr-only">
@@ -126,24 +124,6 @@ export function UndergroundNow({ data, post, refresh, notify }: ViewProps) {
         )}
       </div>
       <div className="fs-service-row" aria-label="Messaging services">
-        <Tag tone={m?.mode === "live" ? "teal" : "amber"}>
-          <MessageSquare size={13} />{" "}
-          {m?.mode === "dry-run"
-            ? "Messaging: dry run, nothing is sent"
-            : m?.mode === "allow-list"
-              ? `Messaging: test numbers only (${m.testNumberCount})`
-              : m?.liveEnabled
-                ? "Messaging: live"
-                : "Messaging: live mode set but not enabled by an administrator"}
-        </Tag>
-        <Tag tone={gatewayOk ? "teal" : "red"}>
-          <Radio size={13} />{" "}
-          {!gateway || gateway.status === "not-configured"
-            ? "SMS gateway: not configured"
-            : gatewayOk
-              ? `SMS gateway online${gateway.batteryPercent !== null ? ` · battery ${gateway.batteryPercent}%` : ""}`
-              : `Gateway offline: ${gateway.reason}${gateway.stale ? " (no recent heartbeat)" : ""}`}
-        </Tag>
         <Tag tone={m?.scheduler.running ? "teal" : "red"}>{m?.scheduler.message || "Scheduler status unknown"}</Tag>
       </div>
       {emergencies.map((e) => (
@@ -313,7 +293,7 @@ function Alerts({ data, checkIns, messages }: { data: ViewProps["data"]; checkIn
                         .filter((msg) => msg.data.checkInId === c.id && String(msg.data.idempotencyKey || "").startsWith(`${c.id}:${s.step}`))
                         .map((msg) => (
                           <li key={msg.id}>
-                            {String(msg.data.channel).toUpperCase()} to {String(msg.data.recipientMasked || "recipient")}:{" "}
+                            Message to {String(msg.data.recipientMasked || "recipient")}:{" "}
                             <Tag tone={messageTone[String(msg.data.status)]}>{messageText[String(msg.data.status)] || String(msg.data.status)}</Tag>
                           </li>
                         ))}

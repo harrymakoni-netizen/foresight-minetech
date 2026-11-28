@@ -1,6 +1,6 @@
 # Foresight implementation status
 
-**Current work:** Foresight MineTech v2 per *Foresight Development Specification 2.0* (16 Nov 2026), on branch `claude/minetech-v2`, created from `codex/atu-foresight-upgrade` at `40a8290` (not `main`). Development and preview only: no production data, live records or production deployment were touched. Messaging is **dry-run**; no SMS or WhatsApp message has been sent to anyone.
+**Current work:** Foresight MineTech v2 per *Foresight Development Specification 2.0* (16 Nov 2026), on branch `claude/minetech-v2`, created from `codex/atu-foresight-upgrade` at `40a8290` (not `main`). Development and preview only: no production data, live records or production deployment were touched.
 
 Status categories (spec §18): **Implemented and verified** · **Implemented, awaiting environment verification** · **In progress** · **Blocked by a named dependency** · **Not implemented**.
 
@@ -9,11 +9,9 @@ Status categories (spec §18): **Implemented and verified** · **Implemented, aw
 Phases 0–5 (the competition build) are implemented on `claude/minetech-v2`. Phases 6–10 were added later and are recorded below. Phase 11 was cancelled.
 
 **Blocked by named dependencies (owner action needed):**
-1. Real SMS: an Android phone with an Econet/NetOne SIM running SMSGate, its credentials, and the consenting test numbers for `MESSAGING_TEST_NUMBERS`.
-2. Real WhatsApp: a Meta WhatsApp Business test app (app secret, verify token, access token, phone number ID, Graph API version) and approved templates for reminders/alerts. Meta's documentation host and SMSGate's documentation site are outside this build environment's network policy, so field shapes were taken from the official SMSGate client and the published WhatsApp API as known; both await verification with real credentials.
-3. Containers: Dockerfiles and `docker-compose.yml` are written but were not built (no Docker daemon in the build environment).
-4. Hosting the always-on simulation worker and messaging service (spec §22 open decision), plus an uptime monitor on `/api/messaging/health`.
-5. Hosted preview data still contains the test record "QA response drill 1789405000522"; this work does not modify hosted data.
+1. Containers: Dockerfiles and `docker-compose.yml` are written but were not built (no Docker daemon in the build environment).
+2. Hosting the always-on simulation worker (spec §22 open decision).
+3. Hosted preview data still contains the test record "QA response drill 1789405000522"; this work does not modify hosted data.
 
 ## Phase 0 — assessment and proof tests (2026-11-17)
 
@@ -57,8 +55,6 @@ Environment: Linux x86_64 container, Node 22.23.4, Python 3.13.18, PostgreSQL 16
 | --- | --- | --- | --- |
 | 1 | JuPedSim runs 100 agents in a tunnel-shaped polygon on CPU | **Implemented and verified.** 100/100 reached the exit; first exit 114.25 s, last 179.35 s (simulated); 0.6 s wall clock; 1.7 MB SQLite trajectory written | `tools/proofs/proof_jupedsim.py` (seed 42, L-shaped 3 m drift, 180 m path, JuPedSim 1.4.2 CollisionFreeSpeedModel, dt 0.05 s) |
 | 2 | Walkable polygons from a 10-junction network; close a tunnel; reroute or count as cut off | **Implemented and verified.** Open: 18/18 out, T100 323.35 s. T2 closed: 18/18 reroute, T100 434.75 s. T2+T3+T10 closed: 4 people in North stope counted *cut off* ("no route … from assumed start"), 14 out, T95/T100 not reached. T4 closes at 10 s with people inside: 4 cut off ("in tunnel T4 when it closed at 10 s"). Accounting balanced in every run | `services/simulator/escape.py`, `network.py`, `test_escape.py` (10 tests), `fixtures/mine/ten-junction.json`, `tools/proofs/proof_network_escape.py` |
-| 3 | SMSGate send/receive via API with a mock; allow-listed phone if provided | **In progress → Phase 2 (mock).** Real phone: **Blocked** — no gateway phone, SIM or allow-listed numbers supplied. API shapes taken from the official SMSGate Python client 4.4.0 on PyPI (`POST {base}/messages`, `{phoneNumbers, textMessage:{text}, withDeliveryReport}`, states Pending/Processed/Sent/Delivered/Failed, webhook events `sms:received/sent/delivered/failed`, `system:ping`, health `pass/warn/fail`, devices `lastSeen`). `docs.sms-gate.app` is outside this environment's network policy, so the webhook-signing method could not be read; the spec fallback (secret URL token) will be used | — |
-| 4 | WhatsApp Cloud API webhook verification against a test app | **Blocked** — no Meta test app, app secret, verify token or phone number ID supplied; `developers.facebook.com` is also outside this environment's network policy. Webhook verification will be implemented to the contract in Phase 2 and recorded as *awaiting environment verification* | — |
 | 5 | Simulation worker runs as a container and reports results through the job path | **Partly verified.** Worker process accepts an authenticated `kind: "escape"` job, is idempotent and workspace-scoped, and returns a completed balanced result through the polling path (`test_worker_escape.py`). Container image: `deploy/simulator.Dockerfile` written but **not built** — this environment has a Docker client but no daemon. Status: *Implemented, awaiting environment verification* | `services/simulator/server.py`, `deploy/simulator.Dockerfile`, `requirements-sim.txt` |
 
 New commands: `npm run setup:sim` (creates `.venv-sim` from pinned `requirements-sim.txt`), `npm run test:sim` (12 tests). JuPedSim 1.4.2 installs PySide6 and VTK as hard dependencies, so the worker image is large; the stdlib water engine still runs without them, and the worker reports which engines it has at `/health`.
@@ -80,30 +76,6 @@ New commands: `npm run setup:sim` (creates `.venv-sim` from pinned `requirements
 
 Checks after Phase 1: typecheck, build, `npm test` **37/37** (33 existing + 4 new), `npm run test:python` 36/36, `npm run test:sim` 12/12, browser 6/6.
 
-## Phase 2 — real messaging, dry-run by default (2026-11-17)
-
-No SMS or WhatsApp message was sent to any phone. All sending tests used the local mock gateway with unassigned `+999` numbers.
-
-| Item | Status | Where / evidence |
-| --- | --- | --- |
-| Messaging modes `dry-run` (default) / `allow-list` / `live` enforced on the server; live also needs administrator enablement | **Implemented and verified** | `lib/server/messaging.ts`; tests: dry-run never reaches the gateway, allow-list blocks others, live blocked until enabled, non-admin cannot enable |
-| Message records with status history `queued → accepted → delivered \| failed \| unconfirmed` (+ `dry-run`, `blocked`); accepted ≠ delivered; unconfirmed after deadline; WhatsApp→SMS failover | **Implemented and verified** (mock) | `tests/messaging.test.ts` |
-| Check-in flows: WhatsApp dialogue (IN → shaft → time → buddy → registered with Ref), SMS one-line `IN 1 1430 TENDAI`, OUT, HELP, unknown numbers (reply + supervisor notified), consent (YES/STOP, in-person), shift-boss `TEAM`, manual check-in | **Implemented and verified** | `lib/domain/checkin.ts`, `lib/server/checkins.ts`, `lib/messaging/templates.ts` (keyed English templates; Shona/Ndebele keys empty) |
-| Return times in Africa/Harare; past and beyond-max-shift rejected and asked again; overnight handled | **Implemented and verified** | unit tests |
-| Server-first protection: confirmation queued only after the check-in commits; offline saves shown as **not yet registered** | **Implemented and verified** | messaging tests + browser `underground.spec.ts` |
-| Status machine (5 statuses; modelled status cannot change a real check-in) with audit events | **Implemented and verified** | `assertTransition`, tests |
-| Escalation ladder with persisted steps, fake-clock timing, stop on check-out (records steps run), no double execution under parallel schedulers, idempotent message keys; confirmed missing opens an incident with check-in, messages and timeline; supervisor step opens a shaft muster; muster confirmation marks the check-in accounted for | **Implemented and verified** | `escalation_steps`, `runDueSteps`, tests |
-| Scheduler health: heartbeat, "Escalation scheduler stopped" on Underground now, `GET /api/messaging/health` 503 for an external monitor | **Implemented and verified** (unit); **external pager not set up** | `lib/server/gateway.ts` |
-| SMSGate gateway: send, inbound webhook (secret URL token), receipts, heartbeat (offline/low battery), secondary gateway failover, admin alert once per outage | **Implemented, awaiting environment verification** (no phone/SIM supplied). Verified against the mock over real HTTP (proof 3 below) | `docs/MESSAGING_SETUP.md` |
-| WhatsApp Cloud API: challenge, `X-Hub-Signature-256` verification, inbound/status parsing, text replies, template sends, "template not approved" state | **Implemented, awaiting environment verification** — no Meta app credentials supplied; Meta's documentation host is blocked from this environment, so shapes are from the published API as known, unverified | `lib/messaging/webhooks.ts` |
-| Phone numbers sealed (AES-256-GCM, keyed hash lookup), masked for supervisors, hidden from viewers/reporters; inbound text hidden from viewers/reporters | **Implemented and verified** (unit + state filter) | `lib/server/personal.ts`, `protect()` in the workspace route. Production requires `FORESIGHT_PERSONAL_DATA_KEY` |
-| Migration 003 (SQLite + PostgreSQL): escalation steps, provider message ids (replay rejection), contact index, conversations, channel bindings, message queue, heartbeats | **Implemented and verified** on SQLite and PostgreSQL 16 | `migrations/003-*.sql` |
-| Underground now: headcount by shaft, overdue first, alerts with step and per-message status, gateway and scheduler status, Manual check-in, Start muster; Records: People register, Check-ins, Messages | **Implemented and verified** (browser, 1366 px and 390 px) | `components/foresight/underground.tsx`, `records.tsx` |
-| Messaging service, mock gateway, Dockerfiles, `docker-compose.yml` | **Implemented**; compose/images **not built** (no Docker daemon here) | `services/messaging/*`, `deploy/*` |
-
-**Proof test 3 (mock, over HTTP): Implemented and verified.** `tools/proofs/proof_smsgate_mock.ts`: mock SMSGate posts `sms:received` to `/api/messaging/sms`, the check-in is stored (Ref issued), one service tick sends the confirmation through the gateway API in allow-list mode, the mock's `sms:delivered` webhook moves it to delivered (history `queued, accepted, delivered`), and a non-allow-listed sender's reply never reached the gateway. Real Econet/NetOne phones: **Blocked** — needs an Android phone with SIM, SMSGate credentials and allow-listed test numbers from the owner.
-
-Checks after Phase 2: typecheck, build, `npm test` **50/50 on SQLite and 50/50 on PostgreSQL 16**, `npm run test:python` 36/36, `npm run test:sim` 12/12, browser **8/8**.
 
 ## Phase 3 — collapse response mode (2026-11-17)
 
@@ -160,7 +132,7 @@ Checks after Phase 4: typecheck, build, `npm test` **58/58 on SQLite and on Post
 | Demo reset command (restore training mine, delete nothing) | **Implemented and verified** | `POST /api/workspace/mine-model/reset-training` |
 | Underground now refreshes every 20 s while visible | **Implemented** | found during demo rehearsal |
 
-**Demo acceptance (spec §16.2): Implemented and verified in an isolated environment** — `npm run test:demo` passes all six steps (17 s): signed test WhatsApp webhook check-in appears as declared; report → concern → pre-filled scenario; run plays with named cut-off people and balanced totals (danger at 1 h 40 min closes T6/T4); Time to act reports "… (searched 1 h 00 min to 2 h 00 min in 13 steps of 5 min)"; after the return time the buddy's allow-listed test number receives the SMS through the (mock) gateway, the dashboard shows *Delivered* only after the receipt, and a shaft muster opens; emergency roll lists the declared people with phone and the incident PDF exports. With real phones this still needs the owner's WhatsApp/SMSGate credentials (see blockers).
+**Demo acceptance (spec §16.2): Implemented and verified in an isolated environment** — `npm run test:demo` passes all six steps (17 s): a fictional check-in appears as declared; report → concern → pre-filled scenario; run plays with named cut-off people and balanced totals (danger at 1 h 40 min closes T6/T4); Time to act reports "… (searched 1 h 00 min to 2 h 00 min in 13 steps of 5 min)"; after the return time the buddy's allow-listed test number receives the SMS through the (mock) gateway, the dashboard shows *Delivered* only after the receipt, and a shaft muster opens; emergency roll lists the declared people with phone and the incident PDF exports. With real phones this still needs the owner's WhatsApp/SMSGate credentials (see blockers).
 
 Checks after Phase 5: typecheck, build, `npm test` **60/60** (SQLite and PostgreSQL 16), `npm run test:python` 36/36, `npm run test:sim` 24/24, browser **10/10** + demo acceptance 1/1.
 
@@ -183,7 +155,7 @@ Checks after Phase 5: typecheck, build, `npm test` **60/60** (SQLite and Postgre
 | Run-comparison explanation | The escape comparison view can explain two runs of the same kind. Individual escape and cage results also have an explanation control. Tests cover the deterministic explanation and grounding checks for AI explanations, including deltas between two cited values of the same metric. | AI checks use a mock provider. Numeric grounding does not validate a causal interpretation or the completeness of an explanation. The two-run UI path was not independently exercised. |
 | Multi-cage | SimPy runs up to four independent cages with shared queues and exclusive boarding. The real-worker browser check uses two cages, ten manual people and no failure. Both trips finish at 270 s (4 min 30 s), with all ten people accounted for by cage. | Cages use the same model values and the same outage schedule. Coupled hoist mechanics, counterweights and skip-and-cage operation are outside the model. |
 | Map rotation and reprojection | The map can be rotated relative to the plan in 2D and 3D. Worker and server tests exercise opt-in reprojection of a referenced fixture to UTM and transformed alignment bounds. | A known source CRS is required. Reprojection resamples the image and the original GeoTIFF is not retained. Survey accuracy and rotated or reprojected rendering in the browser were not independently verified. |
-| Fan curves and natural ventilation | The worker solves entered pressure–quantity curves and signed natural pressure sources. Closed-form and independent nonlinear solver tests cover the arithmetic. The real-worker browser check passed with the exact pressure-field label and verified that the result reports the applied pressure. | The browser check uses fictional readings and does not exercise fan curve entry end to end. A published textbook worked example and field validation remain outstanding. Out-of-range and reverse-flow operating points are flagged. Gas and re-entry estimates are for screening only. |
+| Fan curves and natural ventilation | The worker solves entered pressure–quantity curves and signed natural pressure sources. Closed-form and independent nonlinear solver tests cover the arithmetic. The real-worker browser check passed with the exact pressure-field label and verified that the result reports the applied pressure. | The natural-pressure browser check uses fictional readings. A separate editor check covers curve entry (duty-plus-curve warning, non-increasing flows blocking publish); no browser check yet runs a solve with an entered curve. A published textbook worked example and field validation remain outstanding. Out-of-range and reverse-flow operating points are flagged. Gas and re-entry estimates are for screening only. |
 
 Verification passed locally: production build and typecheck, 126 Node tests each on SQLite and PostgreSQL 16, PostgreSQL auth (1), Python (36), simulator (84 passed and the textbook benchmark skipped), vision runtime (2), numerical evaluation (30/30), and all 18 browser checks (10 general and 8 demo).
 

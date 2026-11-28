@@ -73,17 +73,12 @@ Same session, role, same-origin and `Idempotency-Key` rules as above. Supervisor
 | GET `/api/checkins[/:id]` | Check-ins and their escalation steps |
 | POST `/api/workspace/checkins/:id/status` | `{expectedRevision,status:"accounted-for"\|"confirmed-missing",reason}`; confirmed missing opens an incident |
 | POST `/api/workspace/muster/shaft` | `{shaftId,reason}` → frozen roster of people declared at the shaft |
-| POST `/api/workspace/messaging/config` | Shafts, grace/second interval, max shift, unconfirmed deadline |
-| POST `/api/workspace/messaging/live` | `{enabled,reason}`; **administrator only** |
 | GET `/api/gateway` / POST `/api/gateway` | Gateway + scheduler health / `{provider,channelKey}` binds a channel to this workspace |
-| GET `/api/messaging/health` | Public; 503 when the scheduler heartbeat is stale (for uptime monitors) |
-| GET/POST `/api/messaging/whatsapp` | Meta webhook (challenge; `X-Hub-Signature-256` required) |
-| POST `/api/messaging/sms?token=` and `/api/messaging/status?token=` | SMSGate webhooks (`sms:received`, `sms:delivered`, `sms:failed`, `system:ping`) |
 
-`GET /api/workspace/state` now includes `messaging` (mode, allow-list count, live enablement, config, scheduler/gateway health, escalation steps) and `features.vision`. Sealed phone values never leave the server; viewers and reporters lose masked numbers and inbound text. `/api/workspace/sync` accepts `checkins` operations; queued check-ins are shown as "not yet registered" until stored.
+`GET /api/workspace/state` now includes `features.vision`. Sealed phone values never leave the server; viewers and reporters lose masked numbers and inbound text. `/api/workspace/sync` accepts `checkins` operations; queued check-ins are shown as "not yet registered" until stored.
 | POST `/api/emergencies` | `{shaftId,type:"collapse"\|"flooding"\|"fire"\|"unknown",confirmReal:true,note}` → emergency with roll snapshot and linked incident |
 | GET `/api/emergencies/:id/roll` | Snapshot, other shafts and live entries; full phone numbers for supervisors/administrators |
-| POST `/api/emergencies/:id/alert` | Messages to buddies and next of kin (current messaging mode) + mine-wide muster; idempotent |
+| POST `/api/emergencies/:id/alert` | Mine-wide muster; idempotent |
 | POST `/api/emergencies/roll/:entryId` | `{expectedRevision,status:"accounted-for"\|"injured"\|"confirmed-missing",note}` |
 | POST `/api/emergencies/:id/close` | `{reason}` |
 | GET `/api/workspace/incidents/:id/pdf` | Incident report PDF (supervisor/administrator) |
@@ -94,12 +89,11 @@ Same session, role, same-origin and `Idempotency-Key` rules as above. Supervisor
 | Method and path | Body / result |
 | --- | --- |
 | POST `/api/workspace/concerns/reassess` | New assessment under `development-controls-2` |
-| POST `/api/workspace/concerns/advisory` | `{concernId,shaftIds,text,hours,confirm:true}` → active do-not-enter advisory; supervisor or administrator; messages follow the messaging mode |
+| POST `/api/workspace/concerns/advisory` | `{concernId,shaftIds,text,hours,confirm:true}` → active do-not-enter advisory; supervisor or administrator |
 | POST `/api/workspace/concerns/advisory/:id/withdraw` | `{reason}` |
 | POST `/api/workspace/pre-entry` | `{shaftId,answers:[{key,text,answer:"yes"\|"no"}]}` → pre-entry check recorded as evidence |
 | POST `/api/workspace/forecast/refresh` | Fetch a forecast now (supervisor/administrator); `{outcome,detail}` |
 | POST `/api/workspace/sensor-readings` | `{source,sensorId,zoneId,quantity,value,unit,readAt,note}`; administrator only; evidence only |
-| POST `/api/workspace/messaging/config` | Now also accepts `weather:{latitude,longitude,heavyRainMmPerHour,heavyRainMm24h}\|null` and `preEntry:{questions:[{key,text}]}`; omitted fields keep their saved values |
 
 Assessments created from now on record `policyVersion: "development-controls-2"`; older assessments keep `development-controls-1`. Each concern lists the `rules` that fired, `peopleAtRisk`, and `evidence` records (forecast, pre-entry checks, subsidence marks). A concern with `priority: "advisory"` (heavy rain alone) never opens a response by itself.
 

@@ -63,4 +63,4 @@ Test artifacts are isolated fictional demonstration records. No legacy Blob obje
 * Set `FORESIGHT_PERSONAL_DATA_KEY` (32 bytes base64) before storing any phone number; production refuses to seal phones without it.
 * The escape, Time to act and chain engines need the always-on simulation worker built from `deploy/simulator.Dockerfile` (`requirements-sim.txt`, includes JuPedSim). The bundled Vercel Python function runs only the water engine; without a worker, escape runs are recorded as *not run: worker unavailable*.
 * The messaging service (`deploy/messaging.Dockerfile`) must run continuously; point an uptime monitor at `GET /api/messaging/health`.
-* Messaging stays `dry-run` unless `MESSAGING_MODE` is changed; see `docs/MESSAGING_SETUP.md`. Nothing in this work changed the hosted environment.
+* Nothing in this work changed the hosted environment.
