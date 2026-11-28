@@ -278,17 +278,11 @@ export default function Workspace() {
     scenarios: { count: runningRuns, title: `${runningRuns} scenario run(s) calculating` },
   };
   const m = data?.messaging;
-  const gateway = m?.gateways?.[0];
   const systemStatus = [
     {
       label: "Messaging",
       value: !m ? "—" : m.mode === "dry-run" ? "Dry run" : m.mode === "allow-list" ? "Test numbers" : m.liveEnabled ? "Live" : "Live (not enabled)",
       tone: m?.mode === "live" && m.liveEnabled ? "ok" : "warn",
-    },
-    {
-      label: "SMS gateway",
-      value: !gateway || gateway.status === "not-configured" ? "Not set up" : gateway.status === "online" && !gateway.stale ? "Online" : "Offline",
-      tone: gateway?.status === "online" && !gateway.stale ? "ok" : gateway && gateway.status !== "not-configured" ? "bad" : "warn",
     },
     {
       label: "Alert scheduler",
