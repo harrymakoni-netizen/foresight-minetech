@@ -11,6 +11,8 @@ import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer
 import { Maximize2, Minimize2, RotateCcw } from "lucide-react";
 import type { MineModel } from "@/lib/domain/mine-model";
 
+import type { HardwareMarker } from "./mine";
+
 type View = "perspective" | "top" | "section" | "cutaway";
 /** Scenario state at one moment, applied without rebuilding the scene. */
 export type Playback = {
@@ -93,6 +95,7 @@ export default function Tunnels3D({
   playback,
   baseMap,
   marks = [],
+  hardwareMarkers = [],
   label: ariaLabel,
   fallback,
 }: {
@@ -105,6 +108,7 @@ export default function Tunnels3D({
   baseMap?: { href: string; west: number; south: number; east: number; north: number; rotationDegrees?: number } | null;
   /** Subsidence marks, shown as pins on the surface. */
   marks?: { id: string; x: number; y: number; label: string; near: boolean }[];
+  hardwareMarkers?: HardwareMarker[];
   label?: string;
   fallback?: React.ReactNode;
 }) {
@@ -130,11 +134,13 @@ export default function Tunnels3D({
   const countsRef = useRef(counts);
   countsRef.current = counts;
   const countsKey = JSON.stringify(counts);
-  const overlayKey = JSON.stringify([baseMap, marks]);
+  const overlayKey = JSON.stringify([baseMap, marks, hardwareMarkers]);
   const baseMapRef = useRef(baseMap);
   baseMapRef.current = baseMap;
   const marksRef = useRef(marks);
   marksRef.current = marks;
+  const hardwareMarkersRef = useRef(hardwareMarkers);
+  hardwareMarkersRef.current = hardwareMarkers;
   const playbackRef = useRef(playback);
   playbackRef.current = playback;
   const applyRef = useRef<(pb: Playback | undefined) => void>(() => {});
@@ -611,6 +617,19 @@ export default function Tunnels3D({
       tickLabels.push(label(`${-d} m`, new THREE.Vector3(minX - pad - 10, y, -(minY - pad)), "tick"));
     }
     world.add(rock);
+    if (hardwareMarkersRef.current.length) {
+      const geometry = new THREE.SphereGeometry(cutaway ? 0.65 : 2, 12, 8);
+      disposables.push(geometry);
+      for (const marker of hardwareMarkersRef.current) {
+        if (marker.z === null) continue;
+        const position = P(marker.x, marker.y, marker.z);
+        const color = new THREE.Color(marker.color);
+        const dot = new THREE.Mesh(geometry, mat({ color, emissive: color, emissiveIntensity: 0.45 }));
+        dot.position.copy(position);
+        world.add(dot);
+        label(marker.label, position.add(new THREE.Vector3(0, cutaway ? 2 : 7, 0)), marker.sos ? "fs-hardware-sos" : "");
+      }
+    }
     scene.add(world);
 
     // Layer visibility.

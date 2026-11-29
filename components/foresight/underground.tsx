@@ -579,7 +579,7 @@ function EmergencyPanel({ emergency, data, post, refresh, notify, supervisor }: 
       <ErrorText message={error} />
       {supervisor && (
         <div className="fs-button-row">
-          <button
+          {!emergency.data.personnelAlertId && (<button
             className="fs-button danger"
             onClick={() =>
               void post(`emergencies/${emergency.id}/alert`, {})
@@ -591,7 +591,7 @@ function EmergencyPanel({ emergency, data, post, refresh, notify, supervisor }: 
             }
           >
             {emergency.data.alertsSentAt ? "Alerts requested · open muster again" : "Alert buddies and next of kin · open mine-wide muster"}
-          </button>
+          </button>)}
           <a className="fs-button secondary" href={`/api/workspace/incidents/${String(emergency.data.incidentId)}/pdf`}>
             Export incident PDF
           </a>

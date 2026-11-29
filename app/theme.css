@@ -1196,3 +1196,16 @@
 @media (prefers-reduced-motion: reduce) {
   .fs-demo-zone-ring { animation: none; }
 }
+
+.fs-hardware-sos {
+  outline: 2px solid #b42318;
+  animation: fs-hardware-sos 1.5s ease-in-out infinite alternate;
+}
+
+@keyframes fs-hardware-sos {
+  to { outline-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-hardware-sos { animation: none; }
+}

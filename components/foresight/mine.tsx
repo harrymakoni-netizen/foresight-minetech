@@ -21,6 +21,7 @@ export function zoneColour(model: MineModel) {
   return (tunnelId: string) => map.get(tunnelId) || "#8a99a3";
 }
 export type Dot = { id: string; x: number; y: number; tone: "walking" | "cut-off" | "safe" | "waiting"; label?: string };
+export type HardwareMarker = { id: string; x: number; y: number; z: number | null; color: string; sos: boolean; label: string };
 export type Trail = { id: string; points: [number, number][]; tone: Dot["tone"] };
 /** Georeferenced image drawn under the plan: plan-coordinate extent of the picture. */
 /** west/south/east/north are offsets from the plan origin in the map grid (metres); rotationDegrees turns the plan grid against the map grid. */
@@ -32,6 +33,7 @@ export function PlanView({
   selected,
   focusZone,
   demoZone,
+  hardwareMarkers = [],
   onSelect,
   onPlanClick,
   closed,
@@ -47,6 +49,7 @@ export function PlanView({
   selected?: string | null;
   focusZone?: string | null;
   demoZone?: string;
+  hardwareMarkers?: HardwareMarker[];
   onSelect?: (id: string) => void;
   onPlanClick?: (x: number, y: number) => void;
   closed?: Set<string>;
@@ -213,6 +216,13 @@ export function PlanView({
           <text x={unit * 2} y={-unit * 1.6} fontSize={unit * 2.2} fill="#075b45" stroke="white" strokeWidth={unit * 0.45} paintOrder="stroke">Demo</text>
         </g>
       )}
+      {hardwareMarkers.map((marker) => (
+        <g key={marker.id} transform={`translate(${sx(marker.x)},${sy(marker.y)})`} aria-label={marker.label}>
+          {marker.sos && <circle className="fs-demo-zone-ring" r={unit * 2.4} fill="none" stroke={marker.color} strokeWidth={unit * 0.35} />}
+          <circle r={unit * 1.35} fill={marker.color} stroke="white" strokeWidth={unit * 0.3} />
+          <title>{marker.label}</title>
+        </g>
+      ))}
       {dots.map((d) => (
         <circle key={d.id} cx={sx(d.x)} cy={sy(d.y)} r={unit * 1.1} fill={d.tone === "cut-off" ? "#b42318" : d.tone === "safe" ? "#246752" : d.tone === "waiting" ? "#b0661b" : "#142a3c"} stroke="#fff" strokeWidth={unit * 0.25}>
           {d.label && <title>{d.label}</title>}

@@ -1,6 +1,7 @@
 // Ventilation scenarios (spec 9.8, 9.10): steady-state airflow by Hardy Cross,
 // with screening gas dilution and re-entry estimates. Runs snapshot the
 // published mine model; the worker does the calculation.
+import { personnelContext } from "./personnel.ts";
 import { randomUUID } from "node:crypto";
 import { DomainError, insert, useBudget, type Context } from "./repository.ts";
 import { publishedModel } from "./mine-model.ts";
@@ -27,7 +28,7 @@ export async function startVentilationRun(ctx: Context, body: unknown) {
   const run = await insert(
     ctx,
     "ventilation-run",
-    { name: b.s.name, scenario: b.s, mineModelRevisionId: b.rev.id, mineModelRevisionNumber: b.rev.data.number, warnings: b.warnings, hasScenario: b.built.hasScenario, status: "queued", jobId: randomUUID(), submittedAt: new Date().toISOString(), result: null, error: null },
+    { name: b.s.name, scenario: b.s, personnelContext: await personnelContext(ctx), mineModelRevisionId: b.rev.id, mineModelRevisionNumber: b.rev.data.number, warnings: b.warnings, hasScenario: b.built.hasScenario, status: "queued", jobId: randomUUID(), submittedAt: new Date().toISOString(), result: null, error: null },
     null,
     [{ id: b.rev.id, relation: "mine-model-revision" }],
   );

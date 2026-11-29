@@ -186,7 +186,7 @@ export default function Workspace() {
     const timer = setInterval(() => {
       if (document.visibilityState === "visible" && navigator.onLine)
         void refresh();
-    }, 20000);
+    }, 3000);
     return () => clearInterval(timer);
   }, [page, refresh]);
   useEffect(() => {

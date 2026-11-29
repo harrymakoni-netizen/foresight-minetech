@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { activeCheckIns } from "./checkins.ts";
+import { declareEmergency } from "./emergency.ts";
 import { publishedModel } from "./mine-model.ts";
 import { atomic, DomainError, get, hash, idempotent, insert, list, update, type Context } from "./repository.ts";
 
@@ -8,6 +10,17 @@ const device = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("receiver"), code, source, zoneId: code }).strict(),
   z.object({ kind: z.literal("wearable"), code, source, personId: z.string().uuid() }).strict(),
 ]);
+const hardware = z.object({
+  activity: z.enum(["MOVING", "STATIONARY", "INACTIVE", "SIGNAL LOST", "OBSERVING", "WAITING"]),
+  packets: z.number().int().nonnegative().safe(),
+  gatewaySosActive: z.boolean(),
+  gatewaySosAcknowledged: z.boolean(),
+  sosCount: z.number().int().nonnegative().safe(),
+  idle_ms: z.number().nonnegative().optional(),
+  acceleration: z.number().finite().optional(), rotation: z.number().finite().optional(),
+  ax: z.number().finite().optional(), ay: z.number().finite().optional(), az: z.number().finite().optional(),
+  gx: z.number().finite().optional(), gy: z.number().finite().optional(), gz: z.number().finite().optional(),
+}).strict();
 const packet = z.object({
   mineId: z.string().uuid(),
   eventId: code,
@@ -17,6 +30,7 @@ const packet = z.object({
   observedAt: z.string().datetime({ offset: true }),
   sequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   rssi: z.number().int().min(-127).max(0).optional(),
+  hardware: hardware.optional(),
   batteryPercent: z.number().min(0).max(100).optional(),
 }).strict().refine((p) => (p.type === "heartbeat") === (p.deviceId === undefined), "Supply a wearable for observations and SOS only.");
 
@@ -50,6 +64,7 @@ export async function ingestPersonnel(ctx: Context, input: unknown, origin: z.in
     await requireDemoMine(ctx);
   }
   const event = packet.parse(input);
+  if (origin === "demo" && event.hardware) throw new DomainError(422, "DEMO_HARDWARE", "Hardware fields are reserved for physical telemetry.");
   if (event.mineId !== ctx.workspaceId)
     throw new DomainError(403, "MINE_SCOPE", "The gateway is scoped to a different mine.");
   const observed = Date.parse(event.observedAt);
@@ -69,15 +84,17 @@ export async function ingestPersonnel(ctx: Context, input: unknown, origin: z.in
     };
     const stamp = { observedAt: new Date(observed).toISOString(), receivedAt, sequence: event.sequence, receiverId: event.receiverId };
     const applied = newer((wearable ?? receiver).data);
-    if (newer(receiver.data)) await update(ctx, receiver, receiver.revision, { ...receiver.data, ...stamp });
+    if (newer(receiver.data)) await update(ctx, receiver, receiver.revision, { ...receiver.data, ...stamp,
+      ...(event.hardware ? { hardware: event.hardware } : {}), ...(event.rssi !== undefined ? { rssi: event.rssi } : {}) });
+    const zoneId = wearable?.data.assignedZoneId ?? receiver.zoneId;
     if (wearable && applied) await update(ctx, wearable, wearable.revision, { ...wearable.data, ...stamp,
-      lastZoneId: receiver.zoneId, rssi: event.rssi ?? null, batteryPercent: event.batteryPercent ?? null });
+      lastZoneId: zoneId, ...(event.hardware ? { hardware: event.hardware } : {}), rssi: event.rssi ?? null, batteryPercent: event.batteryPercent ?? null });
     // A late SOS is still evidence. It must not move the tag backwards.
     if (wearable && event.type === "sos") {
       const duplicate = (await list(ctx, "personnel-alert")).some(({ data }) =>
         data.source === origin && data.deviceId === event.deviceId && data.eventId === event.eventId);
       if (!duplicate) await insert(ctx, "personnel-alert", {
-        source: origin, status: "open", zoneId: receiver.zoneId, personId: wearable.data.personId,
+        source: origin, status: "open", zoneId, gatewayAcknowledgement: event.hardware ? "available" : null, personId: wearable.data.personId,
         deviceId: event.deviceId, ...stamp, eventId: event.eventId,
       }, null, [{ id: wearable.id, relation: "wearable" }]);
     }
@@ -91,7 +108,73 @@ export async function acknowledgePersonnelAlert(ctx: Context, id: string) {
     const alert = await get(ctx, id, "personnel-alert");
     if (alert.data.acknowledgedAt) return alert;
     return update(ctx, alert, alert.revision, {
-      ...alert.data, acknowledgedAt: new Date().toISOString(), acknowledgedBy: ctx.actor,
+      ...alert.data, ...(alert.data.gatewayAcknowledgement === "available" ? { gatewayAcknowledgement: "pending" } : {}), acknowledgedAt: new Date().toISOString(), acknowledgedBy: ctx.actor,
     });
+  });
+}
+
+export async function gatewayAcknowledgement(ctx: Context, eventId: unknown, delivered = false) {
+  const key = code.parse(eventId);
+  return atomic(async () => {
+    const alert = (await list(ctx, "personnel-alert")).find((row) => row.data.source === "physical" && row.data.eventId === key);
+    if (alert?.data.gatewayAcknowledgement !== "pending") return { pending: false };
+    if (delivered) await update(ctx, alert, alert.revision, { ...alert.data,
+      gatewayAcknowledgement: "delivered", gatewayAcknowledgedAt: new Date().toISOString(),
+    });
+    return { pending: !delivered };
+  });
+}
+
+export async function assignPersonnelZone(ctx: Context, id: string, input: unknown) {
+  requireOperator(ctx);
+  const { zoneId } = z.object({ zoneId: code.nullable() }).strict().parse(input);
+  const model = await publishedModel(ctx);
+  if (zoneId && !(model?.data.model as { zones?: { id: string }[] } | undefined)?.zones?.some((zone) => zone.id === zoneId))
+    throw new DomainError(422, "UNKNOWN_ZONE", "Choose a published mine zone.");
+  const tag = await get(ctx, id, "personnel-device");
+  if (tag.data.kind !== "wearable" || tag.data.source !== "physical")
+    throw new DomainError(422, "UNKNOWN_DEVICE", "Choose a physical wearable.");
+  return update(ctx, tag, tag.revision, { ...tag.data, assignedZoneId: zoneId, assignedAt: new Date().toISOString(), assignedBy: ctx.actor });
+}
+
+export async function linkPersonnelEmergency(ctx: Context, id: string, input: unknown) {
+  requireOperator(ctx);
+  z.object({ confirmReal: z.literal(true) }).strict().parse(input);
+  const alert = await get(ctx, id, "personnel-alert");
+  if (alert.data.source !== "physical" || alert.data.status !== "open")
+    throw new DomainError(422, "SOS_SOURCE", "Choose an open physical SOS.");
+  if (alert.data.emergencyId) return alert;
+  const shift = (await activeCheckIns(ctx)).find((row) => row.data.personId === alert.data.personId);
+  if (!shift) throw new DomainError(409, "NOT_CHECKED_IN", "Check in the assigned miner before starting their rescue roll.");
+  const existing = (await list(ctx, "emergency")).find((row) => row.data.status === "active" && row.data.shaftId === shift.data.shaftId);
+  const emergency = existing ?? await declareEmergency(ctx, {
+    shaftId: shift.data.shaftId, type: "unknown", confirmReal: true, note: `Physical wearable SOS ${alert.id}`,
+  }, new Date(), { personnelAlertId: alert.id });
+  const entry = (await list(ctx, "roll-entry")).find((row) => row.data.emergencyId === emergency.id && row.data.checkInId === shift.id);
+  if (!entry) throw new DomainError(409, "ROLL_ENTRY_MISSING", "The active rescue roll predates this check-in. Review welfare using the shift records.");
+  return update(ctx, alert, alert.revision, { ...alert.data, emergencyId: emergency.id, incidentId: emergency.data.incidentId, rollEntryId: entry.id });
+}
+
+export async function resolvePersonnelAlert(ctx: Context, id: string, input: unknown) {
+  requireOperator(ctx);
+  const { note } = z.object({ note: z.string().trim().min(3).max(500) }).strict().parse(input);
+  const alert = await get(ctx, id, "personnel-alert");
+  if (alert.data.status === "resolved") return alert;
+  if (!alert.data.rollEntryId) throw new DomainError(409, "WELFARE_REQUIRED", "Link a rescue roll and record the miner's welfare first.");
+  const entry = await get(ctx, String(alert.data.rollEntryId), "roll-entry");
+  if (!["accounted-for", "injured"].includes(String(entry.data.status)))
+    throw new DomainError(409, "WELFARE_REQUIRED", "Record accounted for or injured on the rescue roll first.");
+  return update(ctx, alert, alert.revision, { ...alert.data, status: "resolved", resolvedAt: new Date().toISOString(),
+    resolvedBy: ctx.actor, welfare: entry.data.status, resolutionNote: note,
+  });
+}
+
+export async function personnelContext(ctx: Context) {
+  const [shifts, devices] = await Promise.all([activeCheckIns(ctx), list(ctx, "personnel-device")]);
+  return shifts.map((shift) => {
+    const tag = devices.find((row) => row.data.kind === "wearable" && row.data.source === "physical" && row.data.personId === shift.data.personId);
+    return { checkInId: shift.id, name: String(shift.data.personName), shaftId: String(shift.data.shaftId),
+      declaredZoneId: shift.data.declaredZoneId ?? null, assignedZoneId: tag?.data.assignedZoneId ?? null,
+      lastZoneId: tag?.data.lastZoneId ?? null, observedAt: tag?.data.observedAt ?? null };
   });
 }

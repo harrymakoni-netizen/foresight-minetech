@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DomainError, get, insert, useBudget, type Context } from "./repository.ts";
 import { publishedModel } from "./mine-model.ts";
+import { personnelContext } from "./personnel.ts";
 import { activeCheckIns } from "./checkins.ts";
 import { dispatch, requireRunner } from "./scenarios.ts";
 import type { MineModel } from "../domain/mine-model.ts";
@@ -115,6 +116,7 @@ export async function startCageRun(ctx: Context, body: unknown) {
       mineModelRevisionNumber: b.rev.data.number,
       shaftName: b.exit!.name,
       peopleSnapshot: b.input.arrivals,
+      personnelContext: s.source === "declared" ? (await personnelContext(ctx)).filter((person) => person.shaftId === b.exit!.shaftId) : [],
       shaftInput: b.input.shaft,
       stationJunction: b.exit!.junction,
       assumptionsNote: b.notes,

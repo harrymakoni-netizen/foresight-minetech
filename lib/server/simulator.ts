@@ -1,3 +1,4 @@
+import { personnelContext } from "./personnel.ts";
 import { randomUUID } from "node:crypto";
 import { lock } from "./db.ts";
 import { z } from "zod";
@@ -63,6 +64,7 @@ export async function worker(ctx: Context, path: string, body?: unknown) {
 export async function createSnapshot(ctx: Context) {
   return await insert(ctx, "snapshot", {
     mode: "laboratory-baseline",
+    personnelContext: await personnelContext(ctx),
     frozenAt: new Date().toISOString(),
     siteId: "fictional-mine-001",
     sourceEntities: (await list(ctx)).filter((e) =>

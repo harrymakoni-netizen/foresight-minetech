@@ -1,4 +1,5 @@
 "use client";
+import { PersonnelContextSummary } from "./personnel-context";
 // Cage and hoist evacuation (spec 9.7). Every figure shown comes from a
 // recorded run of the SimPy worker; nothing is estimated in the browser except
 // where a person is at a chosen moment, which is read from the run's cycles.
@@ -379,6 +380,7 @@ function RunView({ run, model, data, post }: { run: Row; model: MineModel; data:
       </section>
       <section className="fs-panel fs-results" aria-label="Cage results">
         <h3>Results</h3>
+        <PersonnelContextSummary context={run.data.personnelContext} />
         <RunExplain runId={run.id} data={data} post={post} />
         <p className="fs-accounting">
           {r.totals.people} people = {r.totals.byCage} by cage + {r.totals.byLadder} by the ladderway + <strong>{r.totals.notReached} not reached</strong> {r.totals.balanced ? "✓ balanced" : "✗ NOT BALANCED"}

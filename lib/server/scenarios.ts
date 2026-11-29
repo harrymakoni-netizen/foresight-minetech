@@ -61,7 +61,9 @@ async function peopleSnapshot(ctx: Context, s: EscapeScenario, model: MineModel)
       const observedAt = Date.parse(String(tag?.data.observedAt));
       const declared = c.data.declaredZoneId as string | null;
       const shaftZone = model.zones.find((z) => z.shaftIds.includes(String(c.data.shaftId)))?.id;
-      const zoneId = declared && model.zones.some((z) => z.id === declared) ? declared : shaftZone;
+      const declaredZone = model.zones.find((z) => z.id === declared)?.id;
+      const assignedZone = model.zones.find((z) => z.id === tag?.data.assignedZoneId)?.id;
+      const zoneId = assignedZone ?? declaredZone ?? shaftZone;
       if (!zoneId) {
         unplaced.push(String(c.data.personName));
         continue;
@@ -77,7 +79,7 @@ async function peopleSnapshot(ctx: Context, s: EscapeScenario, model: MineModel)
         } : null,
         name: String(c.data.personName),
         zoneId,
-        assumption: declared ? `declared zone ${zoneId}` : `no declared zone; assumed first zone of ${c.data.shaftName} (${zoneId})`,
+        assumption: assignedZone ? `manual wearable assignment to ${assignedZone}; simulated start` : declaredZone ? `declared zone ${declaredZone}` : `no declared zone; assumed first zone of ${c.data.shaftName} (${zoneId})`,
       });
     }
   } else

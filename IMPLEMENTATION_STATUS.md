@@ -138,6 +138,14 @@ Checks after Phase 5: typecheck, build, `npm test` **60/60** (SQLite and Postgre
 
 ---
 
+## ESP32 gateway integration (2026-11-29)
+
+The physical prototype integration extends the existing Underground view. A Windows-side bridge polls the ESP-NOW gateway and forwards authenticated, timestamped observations. It persists pending SOS packets, handles observed sequence and event-counter resets, and forwards operator acknowledgement to the current gateway event. Manual-zone markers appear in the published 2D and 3D mine. Physical SOS actions use the existing incident and rescue roll, with a separate welfare condition for resolution. Simulation runs preserve personnel planning context and existing solver assumptions.
+
+The authenticated bridge and acknowledgement round trip were exercised with a local mock gateway. Real ESP32 radio behavior, actual speaker output, Windows/WSL startup on the demonstration laptop, and offline operation with the physical boards require the [bench acceptance checklist](docs/PERSONNEL_BENCH.md#windows-esp-now-prototype). The gateway has no boot identifier, so a reset between polls that reuses the same counters cannot be distinguished reliably.
+
+Verification for this integration passed the production build and typecheck, 130 SQLite-backed Node tests, 36 Python tests, 86 simulator tests, all 30 numerical fixtures, all 10 demo browser tests, and targeted browser checks for Underground and the connected Water Laboratory workflow. The simulator suite skipped its existing published ventilation benchmark.
+
 ## Underground Personnel Intelligence — bench milestone (2026-11-28)
 
 - Added supervisor provisioning for receivers and person-to-wearable assignment. The local gateway submits heartbeats, zone observations and SOS with a mine-scoped credential. Observation time and server receipt time are separate. Retried packets are idempotent, a late packet cannot replace latest location, and an SOS relayed by more than one receiver keeps one alert when the wearable event ID matches.

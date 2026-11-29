@@ -11,7 +11,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:assistant": "node --experimental-strip-types --test tests/assistant.test.ts",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/assistant.test.ts tests/v2.test.ts tests/messaging.test.ts tests/emergency.test.ts tests/mine-model.test.ts tests/concerns.test.ts tests/cage.test.ts tests/ai-tools.test.ts tests/survey.test.ts tests/ventilation.test.ts tests/basemap-align.test.ts tests/personnel.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/assistant.test.ts tests/v2.test.ts tests/messaging.test.ts tests/emergency.test.ts tests/mine-model.test.ts tests/concerns.test.ts tests/cage.test.ts tests/ai-tools.test.ts tests/survey.test.ts tests/ventilation.test.ts tests/basemap-align.test.ts tests/personnel.test.ts tests/esp32-bridge.test.mjs",
     "test:python": "python -m unittest services.simulator.test_engine services.simulator.test_jobs services.simulator.test_transport services.simulator.test_serverless services.vision.test_policy -v",
     "test:browser": "playwright test",
     "test:vision-runtime": ".venv/bin/python -m unittest services.vision.test_runtime services.vision.test_transport -v",
@@ -28,7 +28,8 @@
     "worker:messaging": "node --env-file-if-exists=.env.local --experimental-strip-types services/messaging/service.ts",
     "mock:gateway": "node --experimental-strip-types services/messaging/mock-gateway.ts",
     "test:demo": "node scripts/demo-e2e.mjs",
-    "messaging:tick": "node --experimental-strip-types scripts/messaging-tick.ts"
+    "messaging:tick": "node --experimental-strip-types scripts/messaging-tick.ts",
+    "worker:esp32": "node --env-file-if-exists=.env.local scripts/esp32-bridge.mjs"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.99",

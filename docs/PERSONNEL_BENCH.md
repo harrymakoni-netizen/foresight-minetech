@@ -34,3 +34,78 @@ For the first bench test, forward observations at a low rate. Timestamp them at 
 Set `FORESIGHT_PERSONNEL_DEMO=1` on an isolated fictional workspace to use the **Demo** source and trigger an observation or SOS. To show a pulsing marker, choose a demo receiver and tag and select **Start demo tracking**. This sends a single zone observation. The marker represents the zone and disappears when the observation becomes stale or you select **Stop demo tracking**. Demo registrations and alerts are separate from the physical projection and are excluded from observed data captured by escape runs. The escape engine still uses the declared or supervisor-selected starting assumptions. The saved run preserves physical last-known context alongside them.
 
 RFID registration stations, motion/fall classification, and on-device SOS delivery guarantees need separate bench work. No exercise should depend on automatic checkout or injury inference from signal loss.
+
+## Windows ESP-NOW prototype
+
+Use a Windows laptop with Node.js 24, Git, and WSL2 Ubuntu 24.04. Prepare the dependencies before disconnecting from the internet. Use a local checkout without hosted database settings in the shell or `.env.local`, so the app selects SQLite. Keep the ESP32 bridge and laptop gateway connection on Windows. WSL supplies the Python worker and needs no direct access to the ESP32.
+
+### Prepare while online
+
+In PowerShell, from the repository:
+
+```powershell
+git switch claude/minetech-v2
+npm ci
+npm run build
+```
+
+If WSL2 Ubuntu 24.04 is missing, run `wsl --install -d Ubuntu-24.04` and complete its first-run setup. In the Ubuntu terminal, navigate to the same repository under `/mnt/c/` and prepare the worker:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y python3-venv
+python3 -m venv .venv-sim
+.venv-sim/bin/pip install --no-deps jupedsim==1.4.2
+.venv-sim/bin/pip install -r deploy/requirements-engine.txt
+```
+
+### Start offline
+
+1. Join **FORESIGHT-GATEWAY** in Windows Wi-Fi settings. The gateway and wearable use ESP-NOW channel 6. In PowerShell, confirm the device response using `Invoke-RestMethod -TimeoutSec 3 http://192.168.4.1/api/telemetry`. Check IDs `WEARABLE-001` and `GATEWAY-001`, activity, packet count, and age.
+2. In the Ubuntu terminal, from the repository, start the worker:
+
+   ```sh
+   FORESIGHT_SIMULATOR_HOST=0.0.0.0 .venv-sim/bin/python -m services.simulator.server
+   ```
+
+   From PowerShell, `Invoke-RestMethod http://127.0.0.1:8100/healthz` should return `status = ok`. The local worker and preview both use the development worker token by default. Keep this setup on the bench.
+3. In a PowerShell tab, from the repository, start the app on this machine:
+
+   ```powershell
+   $env:MESSAGING_MODE = 'dry-run'
+   $env:FORESIGHT_DATABASE_PATH = (Join-Path (Get-Location) '.minetech-data\hardware.sqlite')
+   $env:FORESIGHT_PERSONNEL_DEMO = '1'
+   $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+   npm run preview
+   ```
+
+4. Open **http://localhost:3001/#underground**. Sign into the local workspace and open **http://localhost:3001/api/workspace/state** in the same browser profile. Record `workspace.id`. Stop the preview with Ctrl+C and run the following, using the recorded UUID. Keep that database, browser profile and app port throughout the demo.
+
+   ```powershell
+   $env:FORESIGHT_PERSONNEL_MINE_ID = '<workspace UUID>'
+   $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN | Set-Clipboard
+   npm run preview
+   ```
+5. In **Underground now → Personnel observations → Sensor network**, register **GATEWAY-001** as a physical receiver in a manual zone. Register a miner or choose a fictional person, then register **WEARABLE-001** as a physical wearable assigned to that person. Record in-person consent and use **Manual check-in**. The hardware panel lets the supervisor override the receiver's zone with a manual wearable assignment.
+6. In a second PowerShell tab, from the repository, use the same workspace UUID and load the token from step 4 from the clipboard using the following commands.
+
+   ```powershell
+   $env:FORESIGHT_PERSONNEL_MINE_ID = '<same workspace UUID>'
+   $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = (Get-Clipboard).Trim()
+   Set-Clipboard -Value ''
+   npm run worker:esp32
+   ```
+
+Keep the browser on `localhost`. The bridge calls the private HTTP gateway and the authenticated app API from Node. A hosted HTTPS page never needs to call the private address, so browser CORS and mixed-content protections can stay enabled. The local demo uses SQLite and does not need Vercel, Render, or cellular service while running. Use one bridge process per gateway. Use a separate `FORESIGHT_BRIDGE_STATE` file for a different workspace.
+
+### Physical acceptance checklist
+
+- Verify the dashboard shows a fresh gateway heartbeat, both hardware IDs, activity, RSSI, packet count and last-seen time. Check the assigned-zone marker in both mine views. Move around in the same room and verify the manually assigned zone remains unchanged.
+- Select **Enable SOS audio**, then flip the rocker switch. Confirm a single red SOS alert and an audible alarm. Leave the switch active and verify repeated packets do not create duplicate alerts.
+- Acknowledge in Foresight. Confirm the alarm stops, the gateway acknowledgement is reported, and the SOS remains visibly unresolved. If the gateway is disconnected during acknowledgement, confirm the pending status and reconnect to retry.
+- Start or link the rescue roll. Confirm the incident and roll list the correct person. Attempt resolution before recording welfare and verify it is blocked. Record welfare on the rescue roll, then resolve the SOS with a note.
+- Turn off the wearable and then the gateway. Verify stale or unavailable status, with the person still registered. Restart both devices and the bridge. Confirm new observations resume and a new SOS appears only for a new rocker event. The firmware has no boot identifier, so a gateway restart between polls that reuses the same counters is ambiguous. Record that as a firmware limitation.
+- Run Escape with **Current declarations** and compare the modeled results. Water Laboratory, Ventilation and declared-person Cage runs show frozen personnel context separately from the solver. Verify the run never updates operational welfare.
+- Repeat with public internet disconnected and ESP32 Wi-Fi still connected. Verify a reload and both simulations and SOS work locally. Separately check **Demo** source and keep its events distinguishable from physical hardware.
+
+This is an above-ground engineering prototype. Motion units and state thresholds come from the gateway firmware and require bench validation. SOS delivery, physical acknowledgement latency and offline behavior must be checked with the actual boards.

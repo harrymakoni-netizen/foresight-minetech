@@ -162,3 +162,9 @@ The Escape run request accepts optional `water.epanetHeadLossM` (1–100 m at 10
 `POST /api/workspace/escape/runs/:id/compare-discharge` accepts `{headLossM}` for a completed EPANET run. The new run links back to the original through `hydraulicComparisonOf` and reuses its saved mine revision, roster, timing, and movement assumptions. Select both completed runs in the Escape comparison table to see their pump discharge and modeled outcomes. The result records the EPANET version, the assumed pump curve and heads, and the discharge passed to the sump engine at backup start.
 
 The training study is accessible from Water laboratory via **Open EPANET discharge studies in Escape**. The fictional network uses fixed suction and outlet heads. It demonstrates the effect of an assumed discharge restriction and does not model site hydraulics or recalculate discharge as the water level changes. The worker needs Node and the pinned `epanet-js` npm dependency. A failed or unavailable hydraulic solve fails the scenario visibly.
+
+## ESP-NOW gateway bridge
+
+The local `worker:esp32` sends physical observations to the existing bearer-protected `/api/telemetry/personnel` endpoint. Packets may include optional `hardware` activity, counters, and motion fields. These are telemetry metadata and are not spatial position. The bridge uses the gateway's sample age to preserve the observation time.
+
+Supervisors acknowledge via the existing workspace endpoint. The bridge polls the bearer-protected telemetry route with `GET ?eventId=<id>` and confirms successful gateway acknowledgement with `PATCH {eventId}`. Supervisor acknowledgement does not resolve the alert. Physical alerts can be linked to a rescue roll and resolved after a supervisor records accounted-for or injured welfare. See [Windows bench setup](PERSONNEL_BENCH.md#windows-esp-now-prototype).

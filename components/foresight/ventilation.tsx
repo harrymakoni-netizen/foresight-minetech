@@ -1,4 +1,5 @@
 "use client";
+import { PersonnelContextSummary } from "./personnel-context";
 // Ventilation (spec 9.8): steady airflow by Hardy Cross, fan failure, door and
 // blocked-airway what-ifs, and screening gas dilution and re-entry estimates.
 // Every figure comes from a recorded worker run.
@@ -302,6 +303,8 @@ function RunView({ run, model }: { run: Row; model: MineModel }) {
       </section>
       <section className="fs-panel fs-results" aria-label="Ventilation results">
         <h3>Results</h3>
+        <PersonnelContextSummary context={run.data.personnelContext} affectedZones={model.zones.filter((zone) =>
+          zone.tunnelIds.some((id) => r.comparison?.stopped.includes(id) || r.comparison?.reversed.includes(id))).map((zone) => zone.id)} />
         <p className="fs-accounting">
           {st.solution.converged ? "✓ converged" : "✗ NOT CONVERGED"}: {st.solution.loops} loop(s), {st.solution.iterations} iteration(s), tolerance {st.solution.tolerance} m³/s (limit {st.solution.maxIterations} iterations), largest last correction {st.solution.finalMaxCorrection.toExponential(1)} m³/s; continuity residual {st.solution.continuityResidualM3s.toExponential(1)} m³/s, pressure closure {st.solution.pressureClosureResidualPa.toExponential(1)} Pa.
         </p>

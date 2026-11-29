@@ -1,4 +1,4 @@
-import { acknowledgePersonnelAlert, ingestPersonnel, provisionPersonnelDevice } from "@/lib/server/personnel";
+import { acknowledgePersonnelAlert, assignPersonnelZone, ingestPersonnel, linkPersonnelEmergency, provisionPersonnelDevice, resolvePersonnelAlert } from "@/lib/server/personnel";
 import { after } from "next/server";
 import { ConfigurationError } from "@/lib/server/configuration";
 import { jsonBody } from "@/lib/server/http";
@@ -506,7 +506,10 @@ export async function POST(request: Request, route: RouteContext) {
       return Response.json(await ingestPersonnel(ctx, body, "demo"));
     }
     const result = await idempotent(ctx, key, { path, body }, async () => {
-      if (path[0] === "personnel" && path[1] === "devices") return await provisionPersonnelDevice(ctx, body);
+      if (path[0] === "personnel" && path[1] === "devices" && !path[2]) return await provisionPersonnelDevice(ctx, body);
+      if (path[0] === "personnel" && path[1] === "devices" && path[3] === "zone") return await assignPersonnelZone(ctx, path[2], body);
+      if (path[0] === "personnel" && path[1] === "alerts" && path[3] === "rescue-roll") return await linkPersonnelEmergency(ctx, path[2], body);
+      if (path[0] === "personnel" && path[1] === "alerts" && path[3] === "resolve") return await resolvePersonnelAlert(ctx, path[2], body);
       if (path[0] === "personnel" && path[1] === "alerts" && path[3] === "acknowledge") return await acknowledgePersonnelAlert(ctx, path[2]);
       if (path[0] === "snapshots") {
         const snapshot = await createSnapshot(ctx);

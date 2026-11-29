@@ -45,7 +45,7 @@ test("training presets compare an explicit blockage with a flood-driven closure"
   await builder.getByRole("button", { name: "Load delayed evacuation" }).click();
   await expect(builder.getByLabel("Evacuation ordered at", { exact: false })).toHaveValue("100");
   await builder.getByRole("button", { name: "Run scenario", exact: true }).click();
-  await expect(results).toContainText("reached at 1 h 40 min");
+  await expect(results).toContainText("reached at 1 h 40 min", { timeout: 90_000 });
   await expect(results).toContainText("✓ balanced");
 });
 

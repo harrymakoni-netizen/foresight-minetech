@@ -50,7 +50,7 @@ async function rollRow(ctx: Context, c: Entity) {
     reference: String(c.data.reference),
   };
 }
-export async function declareEmergency(ctx: Context, input: unknown, now = new Date()) {
+export async function declareEmergency(ctx: Context, input: unknown, now = new Date(), options?: { personnelAlertId: string }) {
   requireSupervisor(ctx);
   const body = declareSchema.parse(input);
   const { config } = await messagingConfig(ctx);
@@ -81,6 +81,7 @@ export async function declareEmergency(ctx: Context, input: unknown, now = new D
         history: [{ at, actor: ctx.actor, status: "open", reason: "Emergency declared" }],
       },
       shaft.zoneIds[0] || null,
+      options ? [{ id: options.personnelAlertId, relation: "personnel-sos" }] : [],
     );
     const emergency = await insert(
       ctx,
@@ -94,6 +95,7 @@ export async function declareEmergency(ctx: Context, input: unknown, now = new D
         declaredAt: at,
         status: "active",
         incidentId: incident.id,
+        ...(options ? { personnelAlertId: options.personnelAlertId } : {}),
         // Snapshot at declaration: never edited. Changes live in roll entries.
         rollSnapshot: roll,
         otherShaftsSnapshot: others,
@@ -139,6 +141,8 @@ export async function alertAndMuster(ctx: Context, emergencyId: string, now = ne
   requireSupervisor(ctx);
   return atomic(async () => {
     const emergency = await get(ctx, emergencyId, "emergency");
+    if (emergency.data.personnelAlertId)
+      throw new DomainError(409, "LOCAL_RESPONSE", "Use Start muster for a physical SOS. This response uses local supervisor actions.");
     if (emergency.data.status !== "active") throw new DomainError(409, "EMERGENCY_CLOSED", "This emergency is closed.");
     const roll = emergency.data.rollSnapshot as Awaited<ReturnType<typeof rollRow>>[];
     const queued: string[] = [], skipped: string[] = [];

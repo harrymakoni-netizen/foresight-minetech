@@ -1,4 +1,5 @@
 "use client";
+import { PersonnelContextSummary } from "./personnel-context";
 import { ResponseCase } from "./response-case";
 import { useEffect, useState } from "react";
 import {
@@ -626,6 +627,13 @@ export function Simulator({ data, post, refresh, notify }: ViewProps) {
           <div className="fs-scenario-main fs-lab-results">
             {result?.status === "completed" && (
               <section className="fs-panel" aria-label="Main calculated outcome">
+                <PersonnelContextSummary
+                  context={rows(data, "snapshot").find((snapshot) => snapshot.id === active?.data.scenario?.baselineSnapshotId)?.data.personnelContext}
+                  affectedZones={(active?.data.scenario?.nodes ?? []).filter((node: { id: string }) =>
+                    active?.data.scenario?.thresholds?.some((threshold: { nodeId: string; id: string }) =>
+                      threshold.nodeId === node.id && result.thresholds.some((crossing) => crossing.id === threshold.id && crossing.firstCrossingSeconds !== null)
+                    )).map((node: { zoneId: string }) => node.zoneId)}
+                />
                 <h2>{String(active?.data.name || "Calculated water outcome")}</h2>
                 <p>
                   Final storage{" "}

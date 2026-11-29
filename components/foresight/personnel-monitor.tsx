@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { MineModel } from "@/lib/domain/mine-model";
-import { PlanView } from "./mine";
+import { PlanView, zoneColour, type HardwareMarker } from "./mine";
 import { activeBaseMap } from "./surface-data";
 import { date, Field, rows, type ViewProps } from "./shared";
 
+const HardwareMine = dynamic(() => import("./tunnels-3d"), { ssr: false });
+const hardwareFreshMs = 25_000;
+const hardwareColors: Record<string, string> = { MOVING: "#13795b", STATIONARY: "#205fa8", INACTIVE: "#9b570e" };
 const active = new Set(["declared-underground", "return-overdue", "confirmed-missing"]);
 const isRecent = (value: unknown, now: number) => now - Date.parse(String(value)) < 90_000;
 
@@ -24,8 +28,41 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const [show3D, setShow3D] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(false);
+  const audio = useRef<AudioContext | null>(null);
+  const sounding = audioEnabled && source === "physical" && alerts.some((a) => a.data.source === "physical" && !a.data.acknowledgedAt);
+  useEffect(() => () => { void audio.current?.close(); }, []);
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 10_000);
+    if (!sounding || !audio.current) return;
+    const context = audio.current;
+    function beep() {
+      if (context.state !== "running") return;
+      const oscillator = context.createOscillator();
+      const volume = context.createGain();
+      oscillator.frequency.value = 740;
+      volume.gain.value = 0.15;
+      oscillator.connect(volume).connect(context.destination);
+      oscillator.onended = () => { oscillator.disconnect(); volume.disconnect(); };
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.25);
+    }
+    beep();
+    const timer = setInterval(beep, 1500);
+    return () => clearInterval(timer);
+  }, [sounding]);
+  async function toggleAudio() {
+    if (audioEnabled) { setAudioEnabled(false); return; }
+    try {
+      audio.current ??= new AudioContext();
+      await audio.current.resume();
+      setAudioEnabled(true);
+    } catch {
+      setMessage("This browser could not enable the SOS alarm.");
+    }
+  }
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(interval);
   }, []);
   if (!model || (!devices.length && !operator && !alerts.length)) return null;
@@ -43,6 +80,25 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const zone = (id: unknown) => model.zones.find((z) => z.id === id)?.name ?? "Unknown zone";
   const name = (id: unknown) => people.find((p) => p.id === id)?.data.name ?? "Unknown person";
   const tagFor = (personId: string) => tags.find((t) => t.data.personId === personId);
+  const fresh = (value: unknown) => now - Date.parse(String(value)) < hardwareFreshMs;
+  const hardwareMarkers: HardwareMarker[] = [];
+  if (origin === "physical") for (const tag of tags) {
+    const onShift = roster.some((row) => row.data.personId === tag.data.personId);
+    const sos = activeAlerts.some((alert) => alert.data.deviceId === tag.data.code);
+    if (!onShift && !sos) continue;
+    const zoneId = tag.data.assignedZoneId ?? tag.data.lastZoneId;
+    const zoneModel = model.zones.find((item) => item.id === zoneId);
+    const tunnel = model.tunnels.find((item) => zoneModel?.tunnelIds.includes(item.id));
+    const from = model.junctions.find((item) => item.id === tunnel?.from);
+    const to = model.junctions.find((item) => item.id === tunnel?.to);
+    if (!from || !to) continue;
+    const receiver = receivers.find((item) => item.data.code === tag.data.receiverId);
+    const state = receiver?.data.hardware?.activity ?? tag.data.hardware?.activity;
+    const color = sos ? "#b42318" : fresh(tag.data.observedAt) && fresh(receiver?.data.observedAt) ? hardwareColors[state] ?? "#687681" : "#687681";
+    hardwareMarkers.push({ id: tag.id, x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
+      z: from.z == null || to.z == null ? null : (from.z + to.z) / 2, color, sos,
+      label: `${name(tag.data.personId)} · ${zone(zoneId)} · manual zone${sos ? " · SOS unresolved" : ""}` });
+  }
   const recent = roster.filter((r) => {
     const tag = tagFor(r.data.personId);
     return isRecent(tag?.data.observedAt, now) && Date.parse(String(tag?.data.observedAt)) >= Date.parse(String(r.data.timeIn)) && model.zones.some((z) => z.id === tag?.data.lastZoneId);
@@ -107,17 +163,75 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
             <li key={alert.id}>
               <strong>SOS · {name(alert.data.personId)}</strong> · {date(alert.data.observedAt)} · {alert.data.acknowledgedAt ? "Acknowledged, still open" : "Needs acknowledgement"}
               {" · "}<button type="button" className="fs-inline-link" aria-pressed={selection === alert.id} onClick={() => select(alert.id)}>{zone(alert.data.zoneId)}</button>
+              {alert.data.gatewayAcknowledgement === "pending" && <> · Waiting for ESP32 acknowledgement</>}
+              {alert.data.gatewayAcknowledgement === "delivered" && <> · ESP32 acknowledged</>}
               {operator && !alert.data.acknowledgedAt && (
                 <button type="button" className="fs-button secondary" disabled={busy}
                   onClick={() => void action(() => post(`personnel/alerts/${alert.id}/acknowledge`), "Alert acknowledged and still open.")}>
                   Acknowledge SOS
                 </button>
               )}
+              {operator && origin === "physical" && !alert.data.emergencyId && (
+                <form onSubmit={(event) => {
+                  event.preventDefault();
+                  void action(() => post(`personnel/alerts/${alert.id}/rescue-roll`, { confirmReal: true }), "SOS linked to an incident and rescue roll below.");
+                }}>
+                  <label><input type="checkbox" required /> Confirm this physical SOS response</label>{" "}
+                  <button className="fs-button secondary" disabled={busy}>Start or link rescue roll</button>
+                </form>
+              )}
+              {operator && alert.data.rollEntryId && (
+                <form onSubmit={(event) => {
+                  event.preventDefault();
+                  const note = new FormData(event.currentTarget).get("note");
+                  void action(() => post(`personnel/alerts/${alert.id}/resolve`, { note }), "SOS resolved with recorded welfare.");
+                }}>
+                  <Field label="SOS resolution note"><input name="note" minLength={3} maxLength={500} required /></Field>
+                  <button className="fs-button secondary" disabled={busy}>Resolve after welfare confirmation</button>
+                </form>
+              )}
             </li>
           ))}</ul>
         </section>
       )}
-      <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} demoZone={demoZone} label="Personnel observation zones on the published mine plan" />
+      {origin === "physical" && (
+        <section className="fs-panel" aria-label="Hardware connection">
+          <div className="fs-section-heading">
+            <h4>Hardware connection</h4>
+            <button type="button" className="fs-button secondary" onClick={() => void toggleAudio()} aria-pressed={audioEnabled}>
+              {audioEnabled ? "Mute SOS audio" : "Enable SOS audio"}
+            </button>
+          </div>
+          {!receivers.length && <p>Register GATEWAY-001 under Sensor network to connect the bridge.</p>}
+          <ul>{receivers.map((receiver) => <li key={receiver.id}>
+            <strong>{receiver.data.code}</strong> · {fresh(receiver.data.observedAt) ? "Gateway online" : "Gateway offline or waiting"}
+            {receiver.data.hardware && <> · {receiver.data.hardware.activity} · {receiver.data.hardware.packets} packets</>}
+            {receiver.data.hardware?.gatewaySosActive && <> · SOS active at gateway</>}
+          </li>)}</ul>
+          <ul>{tags.map((tag) => <li key={tag.id}>
+            <strong>{tag.data.code}</strong> · {name(tag.data.personId)} · {zone(tag.data.assignedZoneId ?? tag.data.lastZoneId)} (manual zone)
+            {" · "}{fresh(tag.data.observedAt) ? tag.data.hardware?.activity ?? "Observed" : "Stale or unavailable"}
+            {typeof tag.data.rssi === "number" && <> · {tag.data.rssi} dBm</>}
+            {tag.data.observedAt && <> · Last seen {date(tag.data.observedAt)}</>}
+            {operator && <Field label={`Manual zone for ${tag.data.code}`}>
+              <select disabled={busy} value={tag.data.assignedZoneId ?? ""} onChange={(event) => {
+                const zoneId = event.target.value;
+                void action(() => post(`personnel/devices/${tag.id}/zone`, { zoneId: zoneId || null }), "Manual zone saved.");
+              }}>
+                <option value="">Use receiver's assigned zone</option>
+                {model.zones.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </Field>}
+          </li>)}</ul>
+          <button type="button" className="fs-button secondary" aria-pressed={show3D} onClick={() => setShow3D(!show3D)}>{show3D ? "Show 2D plan" : "Show 3D mine"}</button>
+        </section>
+      )}
+      {origin === "physical" && show3D ? (
+        <HardwareMine model={model} colour={zoneColour(model)} baseMap={activeBaseMap(data)} hardwareMarkers={hardwareMarkers} label="Manual personnel zones on the 3D mine" />
+      ) : (
+        <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} demoZone={demoZone} hardwareMarkers={hardwareMarkers} label="Personnel observation zones on the published mine plan" />
+      )}
+      {hardwareMarkers.length > 0 && <p className="fs-help">Dots mark representative points in manual zones. Green: moving. Blue: stationary. Amber: inactive. Grey: stale or unavailable. Red: unresolved SOS.</p>}
       {trackingTag && origin === "demo" && (
         <div>
           <p>{demoZone ? `Demo tracking · ${trackingTag} · approximate zone: ${zone(demoZone)}` : "Demo observation is stale or unavailable."}</p>
@@ -141,6 +255,14 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
       <details>
         <summary>Sensor network ({receivers.length} receivers)</summary>
         <ul>{receivers.map((r) => <li key={r.id}><button type="button" className="fs-inline-link" onClick={() => select(r.id)} aria-pressed={selection === r.id}>{r.data.code}</button> · {zone(r.zoneId)} · {isRecent(r.data.observedAt, now) ? "Heard recently" : "Unseen or stale"}</li>)}</ul>
+        {operator && origin === "physical" && <form onSubmit={(event) => {
+          event.preventDefault();
+          const name = new FormData(event.currentTarget).get("name");
+          void action(() => post("people", { name, role: "miner", channels: { sms: false, whatsapp: false } }), "Miner registered. Assign the wearable below and use Manual check-in to start the shift.");
+        }}>
+          <Field label="New miner name"><input name="name" minLength={2} maxLength={100} required /></Field>
+          <button className="fs-button secondary" disabled={busy}>Register miner</button>
+        </form>}
         {operator && <form onSubmit={provision}>
           <Field label="Device type"><select value={kind} onChange={(event) => setKind(event.target.value)}><option value="receiver">Receiver</option><option value="wearable">Wearable</option></select></Field>
           <Field label="Device ID"><input name="code" pattern="[a-zA-Z0-9_\\-]{1,64}" required /></Field>
