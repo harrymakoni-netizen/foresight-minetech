@@ -39,14 +39,44 @@ RFID registration stations, motion/fall classification, and on-device SOS delive
 
 Use a Windows laptop with Node.js 24, Git, and WSL2 Ubuntu 24.04. Prepare the dependencies before disconnecting from the internet. Use a local checkout without hosted database settings in the shell or `.env.local`, so the app selects SQLite. Keep the ESP32 bridge and laptop gateway connection on Windows. WSL supplies the Python worker and needs no direct access to the ESP32.
 
+### Start against hosted Foresight
+
+Hosted mode needs Node.js 24 on the Windows laptop and simultaneous connectivity to the gateway and public internet. Connect to **FORESIGHT-GATEWAY** over Wi-Fi and keep Ethernet or another internet adapter available if the ESP32 access point has no uplink. The hosted bridge needs neither a local Foresight server nor WSL.
+
+1. Sign in to the deployed application as a supervisor in the workspace where both physical devices are registered. Open [workspace state](https://foresight-minetech-v2.vercel.app/api/workspace/state) in that browser profile and record only `workspace.id`.
+2. In the Vercel project **hjm-technologies / foresight-minetech-v2**, set `FORESIGHT_PERSONNEL_MINE_ID` to that UUID for **Production**. Set `FORESIGHT_PERSONNEL_GATEWAY_TOKEN` as a **Production Secret** using an independent, randomly generated token. To generate one on the laptop without printing it or putting it in command history, use the first PowerShell block and paste from the clipboard into the Vercel secret field. Store the token in your password manager if the bridge will need it again. Redeploy production to apply the variables. Both names are server-only.
+
+   ```powershell
+   $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+   $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN | Set-Clipboard
+   ```
+
+3. In the same PowerShell tab, clear the clipboard after pasting the secret into Vercel. From the updated checkout, confirm both connections, then run the bridge. If starting in a new tab with a token stored in a password manager, paste it into a masked prompt with `$env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = Read-Host -AsMaskInput 'Gateway token'` (PowerShell 7.2+).
+
+   ```powershell
+   Set-Clipboard -Value ''
+   $env:FORESIGHT_BRIDGE_MODE = 'hosted'
+   $env:FORESIGHT_PERSONNEL_MINE_ID = '<deployed workspace UUID>'
+   $env:FORESIGHT_ESP32_GATEWAY_URL = 'http://192.168.4.1'
+   Invoke-RestMethod -TimeoutSec 3 'http://192.168.4.1/api/telemetry' |
+     Select-Object gateway_id, device_id, state, packets, age_ms
+   Test-NetConnection 'foresight-minetech-v2.vercel.app' -Port 443
+   npm.cmd run worker:esp32
+   ```
+
+   The bridge logs its target workspace and prints a confirmation after the first accepted wearable observation. A `503 TELEMETRY_DISABLED` indicates the active deployment lacks the settings. A `401 UNAUTHORIZED` indicates a token mismatch. A `403 MINE_SCOPE` indicates a workspace UUID mismatch. A `422 UNKNOWN_DEVICE` indicates missing physical registrations in the scoped workspace.
+4. In [Underground Now](https://foresight-minetech-v2.vercel.app/#underground), select **Physical** under **Personnel observations**. Confirm the packet count and last-seen time change as you move the wearable. The assigned person must have an active check-in and a zone with mapped tunnels and depths. Switch to **3D mine** and confirm the marker appears in that zone. If this is a controlled bench exercise, activate and acknowledge one SOS, then verify acknowledgement on the gateway and confirm the alert stays open until welfare is recorded.
+
+Use only one bridge process per ESP32 gateway. Hosted and local modes maintain separate SOS state files. Before switching modes, finish any pending SOS acknowledgement in the mode that received it.
+
 ### Prepare while online
 
 In PowerShell, from the repository:
 
 ```powershell
 git switch claude/minetech-v2
-npm ci
-npm run build
+npm.cmd ci
+npm.cmd run build
 ```
 
 If WSL2 Ubuntu 24.04 is missing, run `wsl --install -d Ubuntu-24.04` and complete its first-run setup. In the Ubuntu terminal, navigate to the same repository under `/mnt/c/` and prepare the worker:
@@ -76,7 +106,7 @@ python3 -m venv .venv-sim
    $env:FORESIGHT_DATABASE_PATH = (Join-Path (Get-Location) '.minetech-data\hardware.sqlite')
    $env:FORESIGHT_PERSONNEL_DEMO = '1'
    $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
-   npm run preview
+   npm.cmd run preview
    ```
 
 4. Open **http://localhost:3001/#underground**. Sign into the local workspace and open **http://localhost:3001/api/workspace/state** in the same browser profile. Record `workspace.id`. Stop the preview with Ctrl+C and run the following, using the recorded UUID. Keep that database, browser profile and app port throughout the demo.
@@ -84,16 +114,17 @@ python3 -m venv .venv-sim
    ```powershell
    $env:FORESIGHT_PERSONNEL_MINE_ID = '<workspace UUID>'
    $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN | Set-Clipboard
-   npm run preview
+   npm.cmd run preview
    ```
 5. In **Underground now → Personnel observations → Sensor network**, register **GATEWAY-001** as a physical receiver in a manual zone. Register a miner or choose a fictional person, then register **WEARABLE-001** as a physical wearable assigned to that person. Record in-person consent and use **Manual check-in**. The hardware panel lets the supervisor override the receiver's zone with a manual wearable assignment.
 6. In a second PowerShell tab, from the repository, use the same workspace UUID and load the token from step 4 from the clipboard using the following commands.
 
    ```powershell
+   $env:FORESIGHT_BRIDGE_MODE = 'local'
    $env:FORESIGHT_PERSONNEL_MINE_ID = '<same workspace UUID>'
    $env:FORESIGHT_PERSONNEL_GATEWAY_TOKEN = (Get-Clipboard).Trim()
    Set-Clipboard -Value ''
-   npm run worker:esp32
+   npm.cmd run worker:esp32
    ```
 
 Keep the browser on `localhost`. The bridge calls the private HTTP gateway and the authenticated app API from Node. A hosted HTTPS page never needs to call the private address, so browser CORS and mixed-content protections can stay enabled. The local demo uses SQLite and does not need Vercel, Render, or cellular service while running. Use one bridge process per gateway. Use a separate `FORESIGHT_BRIDGE_STATE` file for a different workspace.
