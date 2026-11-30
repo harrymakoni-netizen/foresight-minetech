@@ -218,8 +218,7 @@ export function PlanView({
       )}
       {hardwareMarkers.map((marker) => (
         <g key={marker.id} transform={`translate(${sx(marker.x)},${sy(marker.y)})`} aria-label={marker.label}>
-          {marker.sos && <circle className="fs-demo-zone-ring" r={unit * 2.4} fill="none" stroke={marker.color} strokeWidth={unit * 0.35} />}
-          <circle r={unit * 1.35} fill={marker.color} stroke="white" strokeWidth={unit * 0.3} />
+          <circle className={marker.sos ? "fs-hardware-sos-dot" : undefined} r={unit * 1.65} fill={marker.color} stroke="white" strokeWidth={unit * 0.35} />
           <title>{marker.label}</title>
         </g>
       ))}

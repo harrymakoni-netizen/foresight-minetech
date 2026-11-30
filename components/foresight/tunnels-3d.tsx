@@ -134,7 +134,8 @@ export default function Tunnels3D({
   const countsRef = useRef(counts);
   countsRef.current = counts;
   const countsKey = JSON.stringify(counts);
-  const overlayKey = JSON.stringify([baseMap, marks, hardwareMarkers]);
+  const overlayKey = JSON.stringify([baseMap, marks]);
+  const hardwareMarkersKey = JSON.stringify(hardwareMarkers);
   const baseMapRef = useRef(baseMap);
   baseMapRef.current = baseMap;
   const marksRef = useRef(marks);
@@ -144,7 +145,9 @@ export default function Tunnels3D({
   const playbackRef = useRef(playback);
   playbackRef.current = playback;
   const applyRef = useRef<(pb: Playback | undefined) => void>(() => {});
+  const applyHardwareMarkers = useRef<() => void>(() => {});
   useEffect(() => applyRef.current(playback), [playback]);
+  useEffect(() => applyHardwareMarkers.current(), [hardwareMarkersKey]);
 
   useEffect(() => {
     const el = host.current;
@@ -617,19 +620,32 @@ export default function Tunnels3D({
       tickLabels.push(label(`${-d} m`, new THREE.Vector3(minX - pad - 10, y, -(minY - pad)), "tick"));
     }
     world.add(rock);
-    if (hardwareMarkersRef.current.length) {
-      const geometry = new THREE.SphereGeometry(cutaway ? 0.65 : 2, 12, 8);
-      disposables.push(geometry);
+    // Screen-sized beacons stay visible above the tunnels at their model coordinates.
+    const hardwareOverlay = new THREE.Group();
+    world.add(hardwareOverlay);
+    applyHardwareMarkers.current = () => {
+      hardwareOverlay.clear();
       for (const marker of hardwareMarkersRef.current) {
         if (marker.z === null) continue;
-        const position = P(marker.x, marker.y, marker.z);
-        const color = new THREE.Color(marker.color);
-        const dot = new THREE.Mesh(geometry, mat({ color, emissive: color, emissiveIntensity: 0.45 }));
-        dot.position.copy(position);
-        world.add(dot);
-        label(marker.label, position.add(new THREE.Vector3(0, cutaway ? 2 : 7, 0)), marker.sos ? "fs-hardware-sos" : "");
+        const beacon = document.createElement("div");
+        beacon.className = "fs-3d-hardware-marker";
+        beacon.setAttribute("aria-label", marker.label);
+        const dot = document.createElement("span");
+        dot.className = `fs-3d-hardware-dot${marker.sos ? " fs-hardware-sos-dot" : ""}`;
+        dot.style.backgroundColor = marker.color;
+        beacon.append(dot);
+        if (layers.labels) {
+          const caption = document.createElement("span");
+          caption.className = "fs-3d-label";
+          caption.textContent = marker.label;
+          beacon.append(caption);
+        }
+        const overlay = new CSS2DObject(beacon);
+        overlay.position.copy(P(marker.x, marker.y, marker.z));
+        hardwareOverlay.add(overlay);
       }
-    }
+    };
+    applyHardwareMarkers.current();
     scene.add(world);
 
     // Layer visibility.
@@ -934,6 +950,7 @@ export default function Tunnels3D({
     loop();
     return () => {
       cancelAnimationFrame(raf);
+      applyHardwareMarkers.current = () => {};
       observer.disconnect();
       labelRenderer.domElement.removeEventListener("pointerdown", onDown);
       labelRenderer.domElement.removeEventListener("pointerup", onUp);

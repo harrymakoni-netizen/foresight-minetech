@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { MineModel } from "@/lib/domain/mine-model";
 import { PlanView, zoneColour, type HardwareMarker } from "./mine";
 import { activeBaseMap } from "./surface-data";
@@ -14,7 +14,11 @@ const active = new Set(["declared-underground", "return-overdue", "confirmed-mis
 const isRecent = (value: unknown, now: number) => now - Date.parse(String(value)) < 90_000;
 
 export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
-  const model = rows(data, "mine-model-revision").find((e) => e.data.status === "published")?.data.model as MineModel | undefined;
+  const published = rows(data, "mine-model-revision").find((e) => e.data.status === "published");
+  // A telemetry refresh returns a new copy of the same geometry. Preserve the
+  // active 3D camera until the published revision changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const model = useMemo(() => published?.data.model as MineModel | undefined, [published?.id, published?.revision]);
   const people = rows(data, "person");
   const devices = rows(data, "personnel-device");
   const roster = rows(data, "check-in").filter((e) => active.has(e.data.status));
@@ -76,28 +80,36 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const tracked = origin === "demo" && tags.find((tag) => tag.data.code === trackingTag);
   const demoZone = tracked && isRecent(tracked.data.observedAt, now) && typeof tracked.data.lastZoneId === "string"
     ? tracked.data.lastZoneId : undefined;
-  const focusZone = selectedAlert?.data.zoneId ?? (selected?.data.kind === "receiver" ? selected.zoneId : selected?.data.lastZoneId) ?? demoZone;
+  const focusZone = selectedAlert?.data.zoneId ?? (selected?.data.kind === "receiver" ? selected.zoneId : selected?.data.assignedZoneId ?? selected?.data.lastZoneId) ?? demoZone;
   const zone = (id: unknown) => model.zones.find((z) => z.id === id)?.name ?? "Unknown zone";
   const name = (id: unknown) => people.find((p) => p.id === id)?.data.name ?? "Unknown person";
   const tagFor = (personId: string) => tags.find((t) => t.data.personId === personId);
   const fresh = (value: unknown) => now - Date.parse(String(value)) < hardwareFreshMs;
   const hardwareMarkers: HardwareMarker[] = [];
   if (origin === "physical") for (const tag of tags) {
-    const onShift = roster.some((row) => row.data.personId === tag.data.personId);
-    const sos = activeAlerts.some((alert) => alert.data.deviceId === tag.data.code);
-    if (!onShift && !sos) continue;
-    const zoneId = tag.data.assignedZoneId ?? tag.data.lastZoneId;
-    const zoneModel = model.zones.find((item) => item.id === zoneId);
-    const tunnel = model.tunnels.find((item) => zoneModel?.tunnelIds.includes(item.id));
-    const from = model.junctions.find((item) => item.id === tunnel?.from);
-    const to = model.junctions.find((item) => item.id === tunnel?.to);
-    if (!from || !to) continue;
+    const checkIn = roster.find((row) => row.data.personId === tag.data.personId);
+    const alert = activeAlerts.find((item) => item.data.deviceId === tag.data.code);
+    if (!tag.data.assignedZoneId && !checkIn && !alert) continue;
+    const zoneModel = [tag.data.assignedZoneId, alert?.data.zoneId, tag.data.lastZoneId, checkIn?.data.declaredZoneId]
+      .map((id) => model.zones.find((item) => item.id === id))
+      .find(Boolean);
+    if (!zoneModel) continue;
+    const segments = model.tunnels.filter((item) => zoneModel.tunnelIds.includes(item.id)).flatMap((tunnel) => {
+      const from = model.junctions.find((item) => item.id === tunnel.from);
+      const to = model.junctions.find((item) => item.id === tunnel.to);
+      return from && to ? [{ from, to }] : [];
+    });
+    const segment = segments.find(({ from, to }) => from.z != null && to.z != null) ?? segments[0];
+    if (!segment) continue;
+    const { from, to } = segment;
     const receiver = receivers.find((item) => item.data.code === tag.data.receiverId);
-    const state = receiver?.data.hardware?.activity ?? tag.data.hardware?.activity;
-    const color = sos ? "#b42318" : fresh(tag.data.observedAt) && fresh(receiver?.data.observedAt) ? hardwareColors[state] ?? "#687681" : "#687681";
+    const state = fresh(tag.data.observedAt) && fresh(receiver?.data.observedAt)
+      ? receiver?.data.hardware?.activity ?? tag.data.hardware?.activity
+      : null;
+    const color = alert ? "#d92d20" : (typeof state === "string" ? hardwareColors[state] : undefined) ?? "#687681";
     hardwareMarkers.push({ id: tag.id, x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
-      z: from.z == null || to.z == null ? null : (from.z + to.z) / 2, color, sos,
-      label: `${name(tag.data.personId)} · ${zone(zoneId)} · manual zone${sos ? " · SOS unresolved" : ""}` });
+      z: from.z == null || to.z == null ? null : (from.z + to.z) / 2, color, sos: !!alert,
+      label: `${name(tag.data.personId)} · ${zoneModel.name} · approximate zone · ${alert ? "SOS unresolved" : state ?? "Telemetry unavailable"}${checkIn ? "" : " · Not checked in"}` });
   }
   const recent = roster.filter((r) => {
     const tag = tagFor(r.data.personId);
@@ -216,7 +228,10 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
             {operator && <Field label={`Manual zone for ${tag.data.code}`}>
               <select disabled={busy} value={tag.data.assignedZoneId ?? ""} onChange={(event) => {
                 const zoneId = event.target.value;
-                void action(() => post(`personnel/devices/${tag.id}/zone`, { zoneId: zoneId || null }), "Manual zone saved.");
+                void action(async () => {
+                  await post(`personnel/devices/${tag.id}/zone`, { zoneId: zoneId || null });
+                  select(tag.id);
+                }, "Manual zone saved.");
               }}>
                 <option value="">Use receiver's assigned zone</option>
                 {model.zones.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -231,7 +246,7 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
       ) : (
         <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} demoZone={demoZone} hardwareMarkers={hardwareMarkers} label="Personnel observation zones on the published mine plan" />
       )}
-      {hardwareMarkers.length > 0 && <p className="fs-help">Dots mark representative points in manual zones. Green: moving. Blue: stationary. Amber: inactive. Grey: stale or unavailable. Red: unresolved SOS.</p>}
+      {hardwareMarkers.length > 0 && <p className="fs-help">Dots show approximate zones. Green means moving, blue stationary, amber inactive, grey stale or unavailable, and pulsing red an unresolved SOS.</p>}
       {trackingTag && origin === "demo" && (
         <div>
           <p>{demoZone ? `Demo tracking · ${trackingTag} · approximate zone: ${zone(demoZone)}` : "Demo observation is stale or unavailable."}</p>

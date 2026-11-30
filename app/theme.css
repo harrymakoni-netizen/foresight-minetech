@@ -1197,15 +1197,35 @@
   .fs-demo-zone-ring { animation: none; }
 }
 
-.fs-hardware-sos {
-  outline: 2px solid #b42318;
-  animation: fs-hardware-sos 1.5s ease-in-out infinite alternate;
+.fs-3d-hardware-marker {
+  display: grid;
+  justify-items: center;
 }
 
-@keyframes fs-hardware-sos {
-  to { outline-color: transparent; }
+.fs-3d-hardware-marker .fs-3d-label {
+  position: absolute;
+  top: 100%;
+  margin-top: 5px;
+}
+
+.fs-3d-hardware-dot {
+  width: 16px;
+  height: 16px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #10161b;
+}
+
+.fs-hardware-sos-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fs-hardware-sos-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes fs-hardware-sos-pulse {
+  50% { transform: scale(1.55); opacity: 0.45; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fs-hardware-sos { animation: none; }
+  .fs-hardware-sos-dot { animation: none; }
 }

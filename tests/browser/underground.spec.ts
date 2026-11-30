@@ -43,6 +43,48 @@ test("Underground now fits a 390 px phone", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("a manual zone places the wearable marker, and the marker pulses red on SOS in both plans", async ({ page }) => {
+  let sos = false;
+  await page.route("**/api/workspace/state", async (route) => {
+    const response = await route.fetch();
+    if (!sos || !response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    const tag = body.entities.find((row: { data: { code?: string } }) => row.data.code === "WEARABLE-001");
+    if (tag) body.entities.push({
+      id: "bench-sos", kind: "personnel-alert", data: {
+        status: "open", source: "physical", deviceId: tag.data.code, personId: tag.data.personId,
+        zoneId: tag.data.assignedZoneId, observedAt: new Date().toISOString(), acknowledgedAt: new Date().toISOString(),
+      },
+    });
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/#underground");
+  const monitor = page.getByRole("region", { name: "Personnel observations" });
+  await monitor.getByText("Sensor network (0 receivers)").click();
+  await monitor.getByLabel("Device type").selectOption("wearable");
+  await monitor.getByLabel("Device ID").fill("WEARABLE-001");
+  await monitor.getByLabel("Assigned person").selectOption({ label: "Rudo C. (fictional)" });
+  await monitor.getByRole("button", { name: "Register device" }).click();
+  const assignment = monitor.getByLabel("Manual zone for WEARABLE-001");
+  await assignment.selectOption("zone-b");
+  await expect(assignment).toHaveValue("zone-b");
+  const plan = monitor.getByLabel("Personnel observation zones on the published mine plan");
+  const marker = plan.locator("g[aria-label]").filter({ has: page.locator("title", { hasText: "Rudo C. (fictional)" }) });
+  await expect(marker).toHaveAttribute("aria-label", /Rudo C.*East development.*Not checked in/);
+  sos = true;
+  await expect(marker).toHaveAttribute("aria-label", /SOS unresolved/);
+  await expect(marker.locator("circle")).toHaveCSS("animation-name", "fs-hardware-sos-pulse");
+  await monitor.getByRole("button", { name: "Show 3D mine" }).click();
+  const mine = monitor.getByRole("img", { name: "Manual personnel zones on the 3D mine" });
+  const dot = mine.locator(".fs-3d-hardware-dot");
+  await expect(dot).toBeVisible();
+  await expect(dot).toHaveCSS("background-color", "rgb(217, 45, 32)");
+  await expect(dot).toHaveCSS("animation-name", "fs-hardware-sos-pulse");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(dot).toHaveCSS("animation-name", "none");
+  await expect(dot).toHaveCSS("background-color", "rgb(217, 45, 32)");
+});
+
 test("a demo SOS stays open after acknowledgement and leaves the roll intact", async ({ page }) => {
   test.skip(process.env.FORESIGHT_PERSONNEL_DEMO !== "1", "Enable the isolated personnel demo.");
   await page.goto("/");
