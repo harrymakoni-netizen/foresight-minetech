@@ -9,7 +9,7 @@ import { date, Field, rows, type ViewProps } from "./shared";
 
 const HardwareMine = dynamic(() => import("./tunnels-3d"), { ssr: false });
 const hardwareFreshMs = 25_000;
-const hardwareColors: Record<string, string> = { MOVING: "#13795b", STATIONARY: "#205fa8", INACTIVE: "#9b570e" };
+const resolvedSosHoldMs = 30_000;
 const active = new Set(["declared-underground", "return-overdue", "confirmed-missing"]);
 const isRecent = (value: unknown, now: number) => now - Date.parse(String(value)) < 90_000;
 
@@ -22,7 +22,8 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const people = rows(data, "person");
   const devices = rows(data, "personnel-device");
   const roster = rows(data, "check-in").filter((e) => active.has(e.data.status));
-  const alerts = rows(data, "personnel-alert").filter((e) => e.data.status === "open");
+  const alertRecords = rows(data, "personnel-alert");
+  const alerts = alertRecords.filter((e) => e.data.status === "open");
   const operator = ["administrator", "supervisor"].includes(data.workspace.role);
   const demo = data.features?.personnelDemo === true && model?.meta.fictional === true;
   const [source, setSource] = useState<"physical" | "demo">("physical");
@@ -85,12 +86,16 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
   const name = (id: unknown) => people.find((p) => p.id === id)?.data.name ?? "Unknown person";
   const tagFor = (personId: string) => tags.find((t) => t.data.personId === personId);
   const fresh = (value: unknown) => now - Date.parse(String(value)) < hardwareFreshMs;
+  const recentResolutions = alertRecords.filter(({ data: alert }) =>
+    alert.source === "physical" && alert.status === "resolved" &&
+    Date.parse(String(alert.resolvedAt)) > now - resolvedSosHoldMs);
   const hardwareMarkers: HardwareMarker[] = [];
   if (origin === "physical") for (const tag of tags) {
     const checkIn = roster.find((row) => row.data.personId === tag.data.personId);
     const alert = activeAlerts.find((item) => item.data.deviceId === tag.data.code);
-    if (!tag.data.assignedZoneId && !checkIn && !alert) continue;
-    const zoneModel = [tag.data.assignedZoneId, alert?.data.zoneId, tag.data.lastZoneId, checkIn?.data.declaredZoneId]
+    const resolved = recentResolutions.find((item) => item.data.deviceId === tag.data.code);
+    if (!tag.data.assignedZoneId && !checkIn && !alert && !resolved) continue;
+    const zoneModel = [tag.data.assignedZoneId, (alert ?? resolved)?.data.zoneId, tag.data.lastZoneId, checkIn?.data.declaredZoneId]
       .map((id) => model.zones.find((item) => item.id === id))
       .find(Boolean);
     if (!zoneModel) continue;
@@ -106,10 +111,11 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
     const state = fresh(tag.data.observedAt) && fresh(receiver?.data.observedAt)
       ? receiver?.data.hardware?.activity ?? tag.data.hardware?.activity
       : null;
-    const color = alert ? "#d92d20" : (typeof state === "string" ? hardwareColors[state] : undefined) ?? "#687681";
+    const color = alert || resolved ? "#d92d20" : "#13795b";
+    const status = alert ? "SOS unresolved" : resolved ? "SOS recently resolved" : state ?? "Telemetry unavailable";
     hardwareMarkers.push({ id: tag.id, x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
       z: from.z == null || to.z == null ? null : (from.z + to.z) / 2, color, sos: !!alert,
-      label: `${name(tag.data.personId)} · ${zoneModel.name} · approximate zone · ${alert ? "SOS unresolved" : state ?? "Telemetry unavailable"}${checkIn ? "" : " · Not checked in"}` });
+      label: `${name(tag.data.personId)} · ${zoneModel.name} · approximate zone · ${status}${checkIn ? "" : " · Not checked in"}` });
   }
   const recent = roster.filter((r) => {
     const tag = tagFor(r.data.personId);
@@ -246,7 +252,7 @@ export function PersonnelMonitor({ data, post, refresh }: ViewProps) {
       ) : (
         <PlanView model={model} height="clamp(230px, 42vw, 460px)" baseMap={activeBaseMap(data)} focusZone={focusZone} demoZone={demoZone} hardwareMarkers={hardwareMarkers} label="Personnel observation zones on the published mine plan" />
       )}
-      {hardwareMarkers.length > 0 && <p className="fs-help">Dots show approximate zones. Green means moving, blue stationary, amber inactive, grey stale or unavailable, and pulsing red an unresolved SOS.</p>}
+      {hardwareMarkers.length > 0 && <p className="fs-help">Dots show approximate zones. Green means no current or recent SOS. An open SOS pulses red, then stays solid red for {resolvedSosHoldMs / 1000} seconds after resolution. Wearable activity and freshness are shown under Hardware connection.</p>}
       {trackingTag && origin === "demo" && (
         <div>
           <p>{demoZone ? `Demo tracking · ${trackingTag} · approximate zone: ${zone(demoZone)}` : "Demo observation is stale or unavailable."}</p>

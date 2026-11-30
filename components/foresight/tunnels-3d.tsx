@@ -115,6 +115,7 @@ export default function Tunnels3D({
   const frame = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{ view: (v: View) => void }>({ view: () => {} });
+  const cameraPose = useRef<{ view: View; position: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("perspective");
   const cutaway = view === "cutaway";
@@ -817,8 +818,8 @@ export default function Tunnels3D({
     pickable.forEach((o) => box.expandByObject(o));
     const center = box.getCenter(new THREE.Vector3());
     const radius = box.getSize(new THREE.Vector3()).length() || 200;
-    // The label layer sits on top of the canvas, so it receives the pointer.
-    const orbit = new OrbitControls(camera, labelRenderer.domElement);
+    // Handle gestures on the stage so its overlays and canvas share the controls.
+    const orbit = new OrbitControls(camera, el);
     orbit.enableDamping = true;
     orbit.dampingFactor = 0.08;
     orbit.maxDistance = radius * 4;
@@ -885,8 +886,19 @@ export default function Tunnels3D({
         orbit.update();
       } else tween = { from: camera.position.clone(), to, t: 0 };
     };
-    api.current.view = (v) => go(v);
-    go(view, true);
+    let activeView = view;
+    api.current.view = (v) => {
+      activeView = v;
+      go(v);
+    };
+    const savedPose = cameraPose.current;
+    if (savedPose?.view === view) {
+      camera.position.copy(savedPose.position);
+      orbit.target.copy(savedPose.target);
+      orbit.update();
+    } else {
+      go(view, true);
+    }
 
     // Click to inspect.
     const ray = new THREE.Raycaster();
@@ -901,8 +913,8 @@ export default function Tunnels3D({
       const hit = ray.intersectObjects(pickable.filter((object) => object.visible), false)[0];
       setPicked(hit ? (hit.object.userData.pick as Picked) : null);
     };
-    labelRenderer.domElement.addEventListener("pointerdown", onDown);
-    labelRenderer.domElement.addEventListener("pointerup", onUp);
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointerup", onUp);
 
     const resize = () => {
       [width, height] = size();
@@ -952,8 +964,9 @@ export default function Tunnels3D({
       cancelAnimationFrame(raf);
       applyHardwareMarkers.current = () => {};
       observer.disconnect();
-      labelRenderer.domElement.removeEventListener("pointerdown", onDown);
-      labelRenderer.domElement.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerup", onUp);
+      cameraPose.current = { view: activeView, position: camera.position.clone(), target: orbit.target.clone() };
       orbit.dispose();
       disposables.forEach((d) => d.dispose());
       (grid.geometry as THREE.BufferGeometry).dispose();

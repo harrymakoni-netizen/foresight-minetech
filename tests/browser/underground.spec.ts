@@ -43,8 +43,10 @@ test("Underground now fits a 390 px phone", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("a manual zone places the wearable marker, and the marker pulses red on SOS in both plans", async ({ page }) => {
+test("the assigned marker goes from green to red on SOS and back to green after resolution", async ({ page }) => {
   let sos = false;
+  let acknowledged = false;
+  let resolvedAt: string | undefined;
   await page.route("**/api/workspace/state", async (route) => {
     const response = await route.fetch();
     if (!sos || !response.ok()) return route.fulfill({ response });
@@ -52,8 +54,9 @@ test("a manual zone places the wearable marker, and the marker pulses red on SOS
     const tag = body.entities.find((row: { data: { code?: string } }) => row.data.code === "WEARABLE-001");
     if (tag) body.entities.push({
       id: "bench-sos", kind: "personnel-alert", data: {
-        status: "open", source: "physical", deviceId: tag.data.code, personId: tag.data.personId,
-        zoneId: tag.data.assignedZoneId, observedAt: new Date().toISOString(), acknowledgedAt: new Date().toISOString(),
+        status: resolvedAt ? "resolved" : "open", source: "physical", deviceId: tag.data.code, personId: tag.data.personId,
+        zoneId: tag.data.assignedZoneId, observedAt: new Date().toISOString(),
+        acknowledgedAt: acknowledged ? new Date().toISOString() : undefined, resolvedAt,
       },
     });
     await route.fulfill({ response, json: body });
@@ -71,6 +74,7 @@ test("a manual zone places the wearable marker, and the marker pulses red on SOS
   const plan = monitor.getByLabel("Personnel observation zones on the published mine plan");
   const marker = plan.locator("g[aria-label]").filter({ has: page.locator("title", { hasText: "Rudo C. (fictional)" }) });
   await expect(marker).toHaveAttribute("aria-label", /Rudo C.*East development.*Not checked in/);
+  await expect(marker.locator("circle")).toHaveAttribute("fill", "#13795b");
   sos = true;
   await expect(marker).toHaveAttribute("aria-label", /SOS unresolved/);
   await expect(marker.locator("circle")).toHaveCSS("animation-name", "fs-hardware-sos-pulse");
@@ -80,9 +84,38 @@ test("a manual zone places the wearable marker, and the marker pulses red on SOS
   await expect(dot).toBeVisible();
   await expect(dot).toHaveCSS("background-color", "rgb(217, 45, 32)");
   await expect(dot).toHaveCSS("animation-name", "fs-hardware-sos-pulse");
+  const projection = () => mine.locator(".fs-3d-hardware-marker").evaluate((element) => (element as HTMLElement).style.transform);
+  const initialProjection = await projection();
+  await mine.hover();
+  await page.mouse.wheel(0, -240);
+  await expect.poll(projection).not.toBe(initialProjection);
+  const zoomedProjection = await projection();
+  const stage = await mine.boundingBox();
+  expect(stage).not.toBeNull();
+  await page.mouse.move(stage!.x + stage!.width / 2, stage!.y + stage!.height / 2);
+  await page.mouse.down({ button: "right" });
+  await page.mouse.move(stage!.x + stage!.width / 2 + 45, stage!.y + stage!.height / 2 + 25, { steps: 4 });
+  await page.mouse.up({ button: "right" });
+  await expect.poll(projection).not.toBe(zoomedProjection);
+  const previousCanvas = await mine.locator("canvas").elementHandle();
+  await monitor.getByLabel("Rock and depth").uncheck();
+  await expect.poll(() => previousCanvas?.evaluate((canvas) => canvas.isConnected)).toBe(false);
+  await expect(dot).toBeVisible();
+  await expect.poll(projection).not.toBe(initialProjection);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(dot).toHaveCSS("animation-name", "none");
   await expect(dot).toHaveCSS("background-color", "rgb(217, 45, 32)");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  acknowledged = true;
+  await expect(monitor.getByText("Acknowledged, still open", { exact: false })).toBeVisible();
+  await expect(dot).toHaveCSS("animation-name", "fs-hardware-sos-pulse");
+  resolvedAt = new Date().toISOString();
+  await expect(mine.getByText(/SOS recently resolved/)).toBeVisible();
+  await expect(dot).toHaveCSS("animation-name", "none");
+  await expect(dot).toHaveCSS("background-color", "rgb(217, 45, 32)");
+  await page.clock.setFixedTime(new Date(Date.parse(resolvedAt) + 31_000));
+  await expect(dot).toHaveCSS("background-color", "rgb(19, 121, 91)");
+  await expect.poll(projection).not.toBe(initialProjection);
 });
 
 test("a demo SOS stays open after acknowledgement and leaves the roll intact", async ({ page }) => {
